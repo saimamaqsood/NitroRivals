@@ -17,11 +17,13 @@ public static class EmailService
         using var message = new MailMessage(GameSettings.SmtpFrom, email,
             "Nitro Rivals verification code",
             $"Your Nitro Rivals verification code is {otp}. It expires in 5 minutes.");
+
         using var client = new SmtpClient(GameSettings.SmtpHost, GameSettings.SmtpPort)
         {
             Credentials = new NetworkCredential(GameSettings.SmtpUser, GameSettings.SmtpPassword),
             EnableSsl = true
         };
+
         client.Send(message);
     }
 }

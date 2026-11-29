@@ -1,6 +1,8 @@
+﻿using System.Data;
 using NitroRivals.Drivers;
 using NitroRivals.Hurdles;
 using NitroRivals.Models;
+using NitroRivals.Repositories;
 
 namespace NitroRivals.Services;
 
@@ -38,15 +40,19 @@ public static class RaceSetup
         string trackName = string.IsNullOrWhiteSpace(request.TrackName) ? "City Circuit" : request.TrackName;
         double lengthMeters = request.LengthMeters > 0 ? request.LengthMeters : 1500.0;
         int corners = Math.Max(0, request.CornerCount);
+        int hurdleCount = request.HurdleCount > 0
+            ? request.HurdleCount
+            : Math.Max(4, (int)(lengthMeters / 250.0));
+        int levelNumber = Math.Max(1, request.LevelNumber);
 
         var track = new Track(trackName, lengthMeters, corners);
-        var hurdles = new List<Hurdle>();
+        var hurdles = HurdleSpawner.Create(track, hurdleCount, levelNumber);
         var context = new RaceContext(track, hurdles);
 
-        var drivers = new List<IDriver>();
-        Vehicle playerCar = VehicleFactory.Create("Sports", "Apex GT", 210, 80, 60);
+        Vehicle playerCar = LoadEquippedVehicle(ref carId);
         var player = new PlayerDriver("Player", playerCar);
-        drivers.Add(player);
+
+        var drivers = new List<IDriver> { player };
 
         if (request.Mode != RaceModes.TimeTrial)
         {
@@ -59,5 +65,35 @@ public static class RaceSetup
         }
 
         return new RaceEngine(request, context, player, drivers, carId);
+    }
+
+    private static Vehicle LoadEquippedVehicle(ref int carId)
+    {
+        try
+        {
+            if (Session.Id > 0)
+            {
+                DataTable garage = new GarageRepository().GetGarage(Session.Id);
+                DataRow? equipped = garage.AsEnumerable().FirstOrDefault(r =>
+                    r.Table.Columns.Contains("IsEquipped") &&
+                    r["IsEquipped"] != DBNull.Value &&
+                    Convert.ToBoolean(r["IsEquipped"]))
+                    ?? garage.AsEnumerable().FirstOrDefault();
+
+                if (equipped != null)
+                {
+                    if (equipped.Table.Columns.Contains("CarId") && equipped["CarId"] != DBNull.Value)
+                        carId = Convert.ToInt32(equipped["CarId"]);
+
+                    return VehicleFactory.FromRow(equipped);
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to default vehicle if garage lookup fails
+        }
+
+        return VehicleFactory.Create("Sports", "Apex GT", 210, 80, 60);
     }
 }

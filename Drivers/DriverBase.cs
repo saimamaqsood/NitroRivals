@@ -1,4 +1,4 @@
-using NitroRivals.Models;
+﻿using NitroRivals.Models;
 
 namespace NitroRivals.Drivers;
 
@@ -31,6 +31,8 @@ public abstract class DriverBase : IDriver
     public bool IsNitroActive { get; private set; }
     public double NitroRemaining { get; private set; }
     public int HurdlesHit { get; private set; }
+    public string? LastHitHurdle { get; private set; }
+    public double HitFlashTimer { get; private set; }
     public bool IsFinished { get; private set; }
     public double FinishTime { get; private set; }
 
@@ -55,6 +57,9 @@ public abstract class DriverBase : IDriver
         if (IsFinished || dt <= 0) return;
         _elapsed += dt;
 
+        if (HitFlashTimer > 0)
+            HitFlashTimer = Math.Max(0, HitFlashTimer - dt);
+
         UpdateLane(dt, context);
 
         // 1. Target speed from the car's stats
@@ -77,7 +82,7 @@ public abstract class DriverBase : IDriver
         if (_stunTimer > 0)
         {
             target *= _stunMultiplier;
-            _stunTimer -= dt;
+            _stunTimer = Math.Max(0, _stunTimer - dt);
         }
 
         // 5. Accelerate or brake towards the target
@@ -106,15 +111,20 @@ public abstract class DriverBase : IDriver
     {
         foreach (Hurdle h in context.Hurdles)
         {
-            if (h.Position > Distance) break;                       // hurdles are sorted
-            if (h.Lane != Lane || _hitHurdles.Contains(h)) continue;
-            if (before >= h.Position + Hurdle.Length) continue;     // already passed
+            if (_hitHurdles.Contains(h) || h.Lane != Lane) continue;
+
+            double startZone = h.Position - 1.5;
+            double endZone = h.Position + Hurdle.Length + 1.5;
+            bool overlaps = Distance >= startZone && before <= endZone;
+            if (!overlaps) continue;
 
             var effect = h.OnHit();                                 // polymorphic call
-            _stunMultiplier = effect.SpeedMultiplier;
-            _stunTimer = effect.StunSeconds;
-            Speed *= effect.SpeedMultiplier;
+            _stunMultiplier = Math.Clamp(effect.SpeedMultiplier, 0.25, 0.75);
+            _stunTimer = Math.Max(effect.StunSeconds, 1.5);
+            Speed = Math.Max(6.0, Speed * _stunMultiplier);
             HurdlesHit++;
+            LastHitHurdle = h.Name;
+            HitFlashTimer = 1.2;
             _hitHurdles.Add(h);
         }
     }

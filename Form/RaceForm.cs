@@ -1,4 +1,4 @@
-using System.Data;
+﻿using System.Data;
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using NitroRivals.Drivers;
@@ -29,6 +29,7 @@ public class RaceForm : Form
     private double _lastTime;
     private double _countdown = 3.5;     // seconds before the lights go out
     private bool _saved;
+    private int _lastHurdlesHit;
 
     /// <summary>Result of sp_SaveRaceResult, or null if the race was abandoned.</summary>
     public DataRow? Outcome { get; private set; }
@@ -83,7 +84,7 @@ public class RaceForm : Form
         {
             case Keys.Left:   _engine.Player.MoveLane(-1); return true;
             case Keys.Right:  _engine.Player.MoveLane(1);  return true;
-            case Keys.Space:  _engine.Player.NitroPressed = true; return true;
+            case Keys.Space:  _engine.Player.NitroPressed = true; NitroRivals.Services.SoundService.PlayNitro(); return true;
             case Keys.Escape: Close(); return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);
@@ -100,6 +101,7 @@ public class RaceForm : Form
             _countdown -= dt;
         else if (!_engine.IsFinished)
             _engine.Tick(dt);
+            if (_engine.Player.HurdlesHit > _lastHurdlesHit) { _lastHurdlesHit = _engine.Player.HurdlesHit; NitroRivals.Services.SoundService.PlayHit(); }
 
         _canvas.Invalidate();
 
@@ -109,6 +111,7 @@ public class RaceForm : Form
 
     private void FinishRace()
     {
+        NitroRivals.Services.SoundService.PlayFinish();
         _saved = true;
         _timer.Stop();
 
@@ -290,7 +293,12 @@ public class RaceForm : Form
             y += 30;
         }
         g.DrawString($"Time  {_engine.Elapsed:F1} s", HudText, Brushes.White, left, y); y += 30;
-        g.DrawString($"Hurdles hit  {p.HurdlesHit}", HudText, Brushes.White, left, y); y += 40;
+        g.DrawString($"Hurdles hit  {p.HurdlesHit}", HudText, Brushes.White, left, y); y += 28;
+        if (p.HitFlashTimer > 0 && !string.IsNullOrWhiteSpace(p.LastHitHurdle))
+        {
+            g.DrawString($"HIT: {p.LastHitHurdle}!", HudSmall, Brushes.OrangeRed, left, y);
+        }
+        y += 28;
 
         // nitro bar
         g.DrawString("Nitro", HudSmall, Brushes.Silver, left, y); y += 20;

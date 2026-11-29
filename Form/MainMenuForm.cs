@@ -1,4 +1,4 @@
-using NitroRivals.Models;
+﻿using NitroRivals.Models;
 using NitroRivals.Repositories;
 using NitroRivals.Services;
 
@@ -15,6 +15,7 @@ public class MainMenuForm : Form
 
     public MainMenuForm()
     {
+        NitroRivals.Services.SoundService.StartBackgroundMusic();
         string[] screens = Session.IsAdmin ? AdminScreens : PlayerScreens;
         int rows = (screens.Length + 1) / 2;
         int height = 190 + rows * 60 + 70;
