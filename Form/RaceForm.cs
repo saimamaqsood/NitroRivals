@@ -105,7 +105,9 @@ public class RaceForm : Form
 
         _canvas.Invalidate();
 
-        if (_engine.IsFinished && !_saved)
+                if (_engine.IsCrashed && !_saved)
+            HandleCrash();
+        else if (_engine.IsFinished && !_saved)
             FinishRace();
     }
 
@@ -147,88 +149,167 @@ public class RaceForm : Form
     private static string Ordinal(int n) => n switch { 1 => "1st", 2 => "2nd", 3 => "3rd", _ => n + "th" };
 
     // ------------------------------------------------------------ drawing
+    private static float GetCurveOffset(Track track, double distance)
+    {
+        float offset = 0f;
+        for (int i = 0; i < track.CornerPositions.Count; i++)
+        {
+            double start = track.CornerPositions[i];
+            double end = start + Track.CornerLength;
+            if (distance >= start - 35 && distance <= end + 35)
+            {
+                double t = (distance - (start - 35)) / (Track.CornerLength + 70);
+                double clamped = Math.Clamp(t, 0.0, 1.0);
+                double dir = (i % 2 == 0) ? 1.0 : -1.0;
+                offset += (float)(Math.Sin(clamped * Math.PI) * 58.0 * dir);
+            }
+        }
+        return offset;
+    }
+
+    private void RestartRace()
+    {
+        try
+        {
+            var freshEngine = RaceSetup.Build(_request, out int freshCarId);
+            _timer.Stop();
+            Close();
+            var dialogResult = MessageBox.Show(
+                this,
+                "Your car crashed into another racer! Game Out.\n\nDo you want to Play Again from the start?",
+                "Game Over - Car Crashed",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+
+            if (dialogResult == DialogResult.Yes)
+            {
+                using var nextForm = new RaceForm(_request, freshEngine, freshCarId);
+                nextForm.ShowDialog();
+                Outcome = nextForm.Outcome;
+            }
+        }
+        catch (Exception ex)
+        {
+            FormUi.Error("Could not restart race: " + ex.Message);
+        }
+    }
+
+    private void HandleCrash()
+    {
+        if (_saved) return;
+        _saved = true;
+        _timer.Stop();
+        NitroRivals.Services.SoundService.PlayHit();
+        RestartRace();
+    }
+
+    // ------------------------------------------------------------ drawing
     private void Draw(Graphics g, Size size)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Color.FromArgb(30, 70, 40));            // grass
+        g.Clear(Color.FromArgb(14, 23, 38));
 
         Track track = _engine.Context.Track;
         PlayerDriver player = _engine.Player;
 
         const int hudWidth = 230;
-        int roadWidth = Math.Min(size.Width - hudWidth - 40, 360);
-        int roadX = (size.Width - hudWidth - roadWidth) / 2;
+        int roadWidth = Math.Min(size.Width - hudWidth - 90, 340);
+        int baseRoadX = (size.Width - hudWidth - roadWidth) / 2;
         int laneWidth = roadWidth / Track.LaneCount;
         roadWidth = laneWidth * Track.LaneCount;
 
-        double scale = size.Height / 220.0;              // pixels per metre
-        double camera = player.Distance - 30;            // player sits near the bottom
+        double scale = size.Height / 220.0;
+        double camera = player.Distance - 30;
+
         float Y(double distance) => (float)(size.Height - (distance - camera) * scale);
+        float RoadCenterX(double distance) => baseRoadX + roadWidth / 2f + GetCurveOffset(track, distance);
 
-        // road
-        using (var road = new SolidBrush(Color.FromArgb(55, 55, 62)))
-            g.FillRectangle(road, roadX, 0, roadWidth, size.Height);
+        // Curvy road segments with red/white kerbs and corner zones
+        int stepPx = 12;
+        for (int py = size.Height; py >= -stepPx; py -= stepPx)
+        {
+            double dist = camera + (size.Height - py) / scale;
+            float cx = RoadCenterX(dist);
+            float rx = cx - roadWidth / 2f;
 
-        // corner zones
-        using (var cornerBrush = new SolidBrush(Color.FromArgb(70, 255, 140, 0)))
-            foreach (double start in track.CornerPositions)
+            bool inCorner = track.CornerPositions.Any(st => dist >= st && dist <= st + Track.CornerLength);
+            using (var rd = new SolidBrush(inCorner ? Color.FromArgb(46, 52, 66) : Color.FromArgb(36, 42, 54)))
+                g.FillRectangle(rd, rx, py - stepPx, roadWidth, stepPx + 1);
+
+            int band = Math.Abs((int)Math.Floor(dist / 6.0));
+            Brush kb = (band % 2 == 0) ? System.Drawing.Brushes.Crimson : System.Drawing.Brushes.WhiteSmoke;
+            g.FillRectangle(kb, rx - 8, py - stepPx, 8, stepPx + 1);
+            g.FillRectangle(kb, rx + roadWidth, py - stepPx, 8, stepPx + 1);
+
+            if (inCorner)
             {
-                float top = Y(start + Track.CornerLength);
-                float bottom = Y(start);
-                if (bottom < 0 || top > size.Height) continue;
-                g.FillRectangle(cornerBrush, roadX, top, roadWidth, bottom - top);
-                g.DrawString("CORNER", HudSmall, Brushes.Orange, roadX + 6, top + 4);
+                using var cornerTint = new SolidBrush(Color.FromArgb(42, 255, 115, 29));
+                g.FillRectangle(cornerTint, rx, py - stepPx, roadWidth, stepPx + 1);
             }
 
-        // lane lines and edges
-        using (var dash = new Pen(Color.FromArgb(120, 255, 255, 255), 2) { DashStyle = DashStyle.Dash })
+            using var dash = new Pen(Color.FromArgb(135, 226, 232, 240), 1.8f) { DashStyle = DashStyle.Dash };
             for (int i = 1; i < Track.LaneCount; i++)
-                g.DrawLine(dash, roadX + i * laneWidth, 0, roadX + i * laneWidth, size.Height);
-        g.DrawLine(Pens.White, roadX, 0, roadX, size.Height);
-        g.DrawLine(Pens.White, roadX + roadWidth, 0, roadX + roadWidth, size.Height);
+            {
+                float lx = rx + i * laneWidth;
+                g.DrawLine(dash, lx, py, lx, py - stepPx);
+            }
 
-        // start and finish lines
-        DrawLine(g, Y(0), roadX, roadWidth, Color.White, size.Height);
-        DrawLine(g, Y(track.LengthMeters), roadX, roadWidth, Color.Gold, size.Height);
+            using var edge = new Pen(Color.FromArgb(241, 245, 249), 2f);
+            g.DrawLine(edge, rx, py, rx, py - stepPx);
+            g.DrawLine(edge, rx + roadWidth, py, rx + roadWidth, py - stepPx);
+        }
 
-        // hurdles
+        // Start and finish lines
+        float startY = Y(0);
+        if (startY >= -15 && startY <= size.Height + 15)
+        {
+            float srx = RoadCenterX(0) - roadWidth / 2f;
+            using var sb = new SolidBrush(Color.White);
+            g.FillRectangle(sb, srx, startY - 4, roadWidth, 8);
+        }
+        float finY = Y(track.LengthMeters);
+        if (finY >= -15 && finY <= size.Height + 15)
+        {
+            float frx = RoadCenterX(track.LengthMeters) - roadWidth / 2f;
+            using var fb = new SolidBrush(Color.Gold);
+            g.FillRectangle(fb, frx, finY - 4, roadWidth, 8);
+        }
+
+        // Hurdles
         foreach (Hurdle h in _engine.Context.Hurdles)
         {
-            float y = Y(h.Position + Hurdle.Length / 2);
+            double hd = h.Position + Hurdle.Length / 2;
+            float y = Y(hd);
             if (y < -40 || y > size.Height + 40) continue;
-            float cx = roadX + h.Lane * laneWidth + laneWidth / 2f;
+            float rx = RoadCenterX(hd) - roadWidth / 2f;
+            float cx = rx + h.Lane * laneWidth + laneWidth / 2f;
             DrawHurdle(g, h, cx, y);
         }
 
-        // cars (furthest ahead drawn last)
+        // Cars (furthest ahead drawn last)
         foreach (IDriver d in _engine.Drivers.OrderBy(d => d.Distance))
         {
             float y = Y(d.Distance);
             if (y < -60 || y > size.Height + 60) continue;
-            float cx = roadX + d.Lane * laneWidth + laneWidth / 2f;
+            float rx = RoadCenterX(d.Distance) - roadWidth / 2f;
+            float cx = rx + d.Lane * laneWidth + laneWidth / 2f;
 
-            Color color = d == player
-                ? FormUi.Accent
+            Color col = d == player
+                ? Color.FromArgb(255, 90, 31)
                 : RivalColors[Math.Max(0, _engine.Drivers.ToList().IndexOf(d) - 1) % RivalColors.Length];
-            DrawCar(g, cx, y, color, d.IsNitroActive);
+            DrawCar(g, cx, y, col, d.IsNitroActive);
         }
 
         DrawHud(g, size, hudWidth);
 
         if (_countdown > 0)
         {
-            string text = _countdown > 2.5 ? "3" : _countdown > 1.5 ? "2" : _countdown > 0.5 ? "1" : "GO!";
-            SizeF s = g.MeasureString(text, BigText);
-            g.DrawString(text, BigText, Brushes.White,
-                roadX + (roadWidth - s.Width) / 2, size.Height / 2f - s.Height / 2);
+            string txt = _countdown > 2.5 ? "3" : _countdown > 1.5 ? "2" : _countdown > 0.5 ? "1" : "GO!";
+            SizeF sz = g.MeasureString(txt, BigText);
+            float centerRoadX = RoadCenterX(player.Distance);
+            g.DrawString(txt, BigText, System.Drawing.Brushes.Gold,
+                centerRoadX - sz.Width / 2f, size.Height / 2f - sz.Height / 2f);
         }
-    }
-
-    private static void DrawLine(Graphics g, float y, int roadX, int roadWidth, Color color, int height)
-    {
-        if (y < -10 || y > height + 10) return;
-        using var brush = new SolidBrush(color);
-        g.FillRectangle(brush, roadX, y - 3, roadWidth, 6);
     }
 
     private static void DrawHurdle(Graphics g, Hurdle hurdle, float cx, float y)
@@ -236,40 +317,86 @@ public class RaceForm : Form
         switch (hurdle)
         {
             case TyreHurdle:
-                g.FillEllipse(Brushes.Black, cx - 22, y - 11, 44, 22);
-                g.FillEllipse(Brushes.White, cx - 12, y - 6, 24, 12);
-                g.FillEllipse(Brushes.Black, cx - 6, y - 3, 12, 6);
+                using (var sh = new SolidBrush(Color.FromArgb(110, 0, 0, 0)))
+                    g.FillEllipse(sh, cx - 23, y - 9, 46, 22);
+                using (var outer = new SolidBrush(Color.FromArgb(30, 35, 42)))
+                    g.FillEllipse(outer, cx - 22, y - 12, 44, 22);
+                using (var rim = new SolidBrush(Color.FromArgb(226, 232, 240)))
+                    g.FillEllipse(rim, cx - 12, y - 7, 24, 12);
+                using (var hub = new SolidBrush(Color.FromArgb(15, 23, 42)))
+                    g.FillEllipse(hub, cx - 6, y - 4, 12, 6);
                 break;
             case OilPatch:
-                g.FillEllipse(Brushes.Black, cx - 28, y - 16, 56, 32);
-                g.FillEllipse(Brushes.MidnightBlue, cx - 18, y - 9, 24, 14);
+                using (var oil = new SolidBrush(Color.FromArgb(235, 15, 23, 42)))
+                    g.FillEllipse(oil, cx - 30, y - 15, 60, 30);
+                using (var sheen = new SolidBrush(Color.FromArgb(195, 56, 189, 248)))
+                    g.FillEllipse(sheen, cx - 18, y - 8, 22, 11);
                 break;
             case StoppedCarHurdle:
-                g.FillRectangle(Brushes.DimGray, cx - 14, y - 24, 28, 48);
-                g.FillRectangle(Brushes.LightGray, cx - 9, y - 12, 18, 10);
-                g.FillRectangle(Brushes.Red, cx - 12, y + 18, 8, 4);
-                g.FillRectangle(Brushes.Red, cx + 4, y + 18, 8, 4);
+                using (var carBody = new SolidBrush(Color.FromArgb(100, 116, 139)))
+                    g.FillRectangle(carBody, cx - 15, y - 24, 30, 48);
+                using (var glass = new SolidBrush(Color.FromArgb(30, 41, 59)))
+                    g.FillRectangle(glass, cx - 10, y - 14, 20, 14);
+                using (var tail = new SolidBrush(Color.FromArgb(239, 68, 68)))
+                {
+                    g.FillRectangle(tail, cx - 13, y + 18, 9, 5);
+                    g.FillRectangle(tail, cx + 4, y + 18, 9, 5);
+                }
                 break;
             default:
-                g.FillRectangle(Brushes.Red, cx - 15, y - 8, 30, 16);
+                using (var redBar = new SolidBrush(Color.FromArgb(239, 68, 68)))
+                    g.FillRectangle(redBar, cx - 17, y - 8, 34, 16);
+                using (var stripe = new SolidBrush(Color.FromArgb(250, 204, 21)))
+                    g.FillRectangle(stripe, cx - 7, y - 8, 14, 16);
                 break;
         }
     }
 
     private static void DrawCar(Graphics g, float cx, float y, Color color, bool nitro)
     {
+        using (var sh = new SolidBrush(Color.FromArgb(95, 0, 0, 0)))
+            g.FillRectangle(sh, cx - 14, y - 21, 30, 48);
+
         if (nitro)
         {
-            PointF[] flame = { new(cx - 8, y + 24), new(cx + 8, y + 24), new(cx, y + 48) };
-            g.FillPolygon(Brushes.OrangeRed, flame);
+            PointF[] outerFlame = { new(cx - 10, y + 24), new(cx + 10, y + 24), new(cx, y + 54) };
+            PointF[] innerFlame = { new(cx - 5, y + 24), new(cx + 5, y + 24), new(cx, y + 40) };
+            using var f1 = new SolidBrush(Color.FromArgb(235, 255, 90, 31));
+            using var f2 = new SolidBrush(Color.FromArgb(255, 253, 224, 71));
+            g.FillPolygon(f1, outerFlame);
+            g.FillPolygon(f2, innerFlame);
         }
-        using var body = new SolidBrush(color);
-        g.FillRectangle(body, cx - 13, y - 24, 26, 48);
-        g.FillRectangle(Brushes.Black, cx - 9, y - 12, 18, 10);       // windscreen
-        g.FillRectangle(Brushes.Black, cx - 16, y - 18, 4, 12);       // wheels
-        g.FillRectangle(Brushes.Black, cx + 12, y - 18, 4, 12);
-        g.FillRectangle(Brushes.Black, cx - 16, y + 8, 4, 12);
-        g.FillRectangle(Brushes.Black, cx + 12, y + 8, 4, 12);
+
+        using (var wheelBrush = new SolidBrush(Color.FromArgb(15, 23, 42)))
+        {
+            g.FillRectangle(wheelBrush, cx - 17, y - 19, 5, 13);
+            g.FillRectangle(wheelBrush, cx + 12, y - 19, 5, 13);
+            g.FillRectangle(wheelBrush, cx - 17, y + 7, 5, 13);
+            g.FillRectangle(wheelBrush, cx + 12, y + 7, 5, 13);
+        }
+
+        using (var body = new SolidBrush(color))
+        using (var borderPen = new Pen(Color.FromArgb(248, 250, 252), 1.5f))
+        {
+            g.FillRectangle(body, cx - 13, y - 24, 26, 48);
+            g.DrawRectangle(borderPen, cx - 13, y - 24, 26, 48);
+        }
+
+        using (var cabin = new SolidBrush(Color.FromArgb(235, 15, 23, 42)))
+            g.FillRectangle(cabin, cx - 9, y - 13, 18, 16);
+        using (var glass = new SolidBrush(Color.FromArgb(145, 186, 230, 253)))
+            g.FillRectangle(glass, cx - 8, y - 12, 16, 5);
+
+        using (var head = new SolidBrush(Color.FromArgb(255, 254, 240, 138)))
+        {
+            g.FillRectangle(head, cx - 11, y - 24, 6, 3);
+            g.FillRectangle(head, cx + 5, y - 24, 6, 3);
+        }
+        using (var tail = new SolidBrush(Color.FromArgb(255, 248, 113, 113)))
+        {
+            g.FillRectangle(tail, cx - 11, y + 21, 6, 3);
+            g.FillRectangle(tail, cx + 5, y + 21, 6, 3);
+        }
     }
 
     private void DrawHud(Graphics g, Size size, int hudWidth)
@@ -277,48 +404,55 @@ public class RaceForm : Form
         PlayerDriver p = _engine.Player;
         Track track = _engine.Context.Track;
         int x = size.Width - hudWidth;
-
-        using (var panel = new SolidBrush(Color.FromArgb(230, 24, 24, 32)))
-            g.FillRectangle(panel, x, 0, hudWidth, size.Height);
-
         int left = x + 16;
+        int barW = hudWidth - 32;
         int y = 16;
-        g.DrawString(_request.Title, HudTitle, Brushes.White, new RectangleF(left, y, hudWidth - 24, 50));
-        y += 60;
 
-        g.DrawString($"Speed  {p.Speed * 3.6:F0} km/h", HudText, Brushes.White, left, y); y += 30;
+        using (var panel = new SolidBrush(Color.FromArgb(245, 15, 23, 42)))
+            g.FillRectangle(panel, x, 0, hudWidth, size.Height);
+        using (var divider = new Pen(Color.FromArgb(51, 65, 85), 2f))
+            g.DrawLine(divider, x, 0, x, size.Height);
+
+        g.DrawString(_request.Title, HudTitle, System.Drawing.Brushes.White, new RectangleF(left, y, hudWidth - 28, 52));
+        y += 62;
+
+        using var cyanBrush = new SolidBrush(Color.FromArgb(56, 189, 248));
+        using var mutedBrush = new SolidBrush(Color.FromArgb(148, 163, 184));
+        using var cardBg = new SolidBrush(Color.FromArgb(30, 41, 59));
+        using var hitBrush = new SolidBrush(Color.FromArgb(251, 146, 60));
+        using var vehicleBrush = new SolidBrush(Color.FromArgb(203, 213, 225));
+
+        g.DrawString($"Speed       {p.Speed * 3.6:F0} km/h", HudText, cyanBrush, left, y); y += 28;
         if (_request.Mode != RaceModes.TimeTrial)
         {
-            g.DrawString($"Position  {_engine.GetPosition(p)} / {_engine.Drivers.Count}", HudText, Brushes.White, left, y);
-            y += 30;
+            g.DrawString($"Position    {_engine.GetPosition(p)} / {_engine.Drivers.Count}", HudText, System.Drawing.Brushes.White, left, y);
+            y += 28;
         }
-        g.DrawString($"Time  {_engine.Elapsed:F1} s", HudText, Brushes.White, left, y); y += 30;
-        g.DrawString($"Hurdles hit  {p.HurdlesHit}", HudText, Brushes.White, left, y); y += 28;
+        g.DrawString($"Time        {_engine.Elapsed:F1} s", HudText, System.Drawing.Brushes.White, left, y); y += 28;
+        g.DrawString($"Hurdles Hit {p.HurdlesHit}", HudText, System.Drawing.Brushes.White, left, y); y += 28;
+
         if (p.HitFlashTimer > 0 && !string.IsNullOrWhiteSpace(p.LastHitHurdle))
-        {
-            g.DrawString($"HIT: {p.LastHitHurdle}!", HudSmall, Brushes.OrangeRed, left, y);
-        }
-        y += 28;
+            g.DrawString($"HIT: {p.LastHitHurdle}!", HudSmall, hitBrush, left, y);
+        y += 26;
 
-        // nitro bar
-        g.DrawString("Nitro", HudSmall, Brushes.Silver, left, y); y += 20;
+        g.DrawString("NITRO BOOST", HudSmall, mutedBrush, left, y); y += 19;
         float nitro = (float)(p.NitroRemaining / Math.Max(0.01, p.Vehicle.NitroSeconds));
-        g.FillRectangle(Brushes.DimGray, left, y, hudWidth - 32, 16);
-        using (var fill = new SolidBrush(p.IsNitroActive ? Color.OrangeRed : Color.DeepSkyBlue))
-            g.FillRectangle(fill, left, y, (hudWidth - 32) * Math.Clamp(nitro, 0f, 1f), 16);
-        y += 36;
+        g.FillRectangle(cardBg, left, y, barW, 16);
+        using (var fill = new SolidBrush(p.IsNitroActive ? Color.FromArgb(255, 90, 31) : Color.FromArgb(56, 189, 248)))
+            g.FillRectangle(fill, left, y, barW * Math.Clamp(nitro, 0f, 1f), 16);
+        y += 34;
 
-        // progress bar
-        g.DrawString("Progress", HudSmall, Brushes.Silver, left, y); y += 20;
+        g.DrawString("RACE PROGRESS", HudSmall, mutedBrush, left, y); y += 19;
         float progress = (float)(p.Distance / track.LengthMeters);
-        g.FillRectangle(Brushes.DimGray, left, y, hudWidth - 32, 16);
-        g.FillRectangle(Brushes.MediumSeaGreen, left, y, (hudWidth - 32) * Math.Clamp(progress, 0f, 1f), 16);
-        y += 40;
+        g.FillRectangle(cardBg, left, y, barW, 16);
+        using (var progFill = new SolidBrush(Color.FromArgb(16, 185, 129)))
+            g.FillRectangle(progFill, left, y, barW * Math.Clamp(progress, 0f, 1f), 16);
+        y += 38;
 
-        g.DrawString(p.Vehicle.ToString(), HudSmall, Brushes.Silver, new RectangleF(left, y, hudWidth - 24, 40));
+        g.DrawString(p.Vehicle.ToString(), HudSmall, vehicleBrush, new RectangleF(left, y, hudWidth - 28, 42));
 
-        g.DrawString("Left / Right  change lane\nSpace  nitro\nEsc  quit race",
-            HudSmall, Brushes.Silver, left, size.Height - 70);
+        g.DrawString("Left / Right   Change Lane\nSpace          Nitro Boost\nEsc            Quit Race",
+            HudSmall, mutedBrush, left, size.Height - 74);
     }
 
     /// <summary>Panel with double buffering so the race does not flicker.</summary>
@@ -328,7 +462,7 @@ public class RaceForm : Form
         {
             DoubleBuffered = true;
             ResizeRedraw = true;
-            BackColor = Color.FromArgb(30, 70, 40);
+            BackColor = Color.FromArgb(14, 23, 38);
         }
     }
 }

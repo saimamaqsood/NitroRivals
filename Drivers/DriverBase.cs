@@ -1,4 +1,4 @@
-﻿using NitroRivals.Models;
+using NitroRivals.Models;
 
 namespace NitroRivals.Drivers;
 
@@ -119,8 +119,8 @@ public abstract class DriverBase : IDriver
             if (!overlaps) continue;
 
             var effect = h.OnHit();                                 // polymorphic call
-            _stunMultiplier = Math.Clamp(effect.SpeedMultiplier, 0.25, 0.75);
-            _stunTimer = Math.Max(effect.StunSeconds, 1.5);
+            _stunMultiplier = Math.Clamp(effect.SpeedMultiplier, 0.18, 0.60);
+            _stunTimer = Math.Max(effect.StunSeconds, 2.2);
             Speed = Math.Max(6.0, Speed * _stunMultiplier);
             HurdlesHit++;
             LastHitHurdle = h.Name;

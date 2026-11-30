@@ -1,4 +1,4 @@
-using NitroRivals.Drivers;
+﻿using NitroRivals.Drivers;
 using NitroRivals.Models;
 
 namespace NitroRivals.Services;
@@ -13,7 +13,8 @@ public class RaceEngine
     public int PlayerCarId { get; }
     public IReadOnlyList<IDriver> Drivers => _drivers;
     public double Elapsed { get; private set; }
-    public bool IsFinished => Player.IsFinished;
+    public bool IsCrashed { get; private set; }
+    public bool IsFinished => Player.IsFinished || IsCrashed;
 
     public RaceEngine(
         RaceRequest request,
@@ -37,6 +38,23 @@ public class RaceEngine
         foreach (var driver in _drivers)
         {
             driver.Update(dt, Context);
+        }
+
+        CheckCarCollisions();
+    }
+
+    private void CheckCarCollisions()
+    {
+        if (Elapsed < 2.0) return;
+
+        foreach (var other in _drivers)
+        {
+            if (ReferenceEquals(other, Player)) continue;
+            if (other.Lane == Player.Lane && Math.Abs(other.Distance - Player.Distance) < 4.5)
+            {
+                IsCrashed = true;
+                break;
+            }
         }
     }
 

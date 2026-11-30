@@ -1,15 +1,18 @@
-using System.Drawing;
+﻿using System.Drawing;
 using System.Windows.Forms;
 
 namespace NitroRivals.Forms;
 
-/// <summary>Helpers so every screen has the same look.</summary>
+/// <summary>Helpers so every screen has a cohesive modern racing look.</summary>
 public static class FormUi
 {
-    public static readonly Color Bg = Color.FromArgb(24, 24, 32);
-    public static readonly Color Field = Color.FromArgb(40, 40, 54);
-    public static readonly Color Accent = Color.FromArgb(255, 106, 0);
-    public static readonly Color Muted = Color.FromArgb(160, 160, 175);
+    public static readonly Color Bg = Color.FromArgb(11, 17, 32);          // Deep carbon navy
+    public static readonly Color Field = Color.FromArgb(24, 34, 56);       // Elevated slate surface
+    public static readonly Color Border = Color.FromArgb(45, 62, 95);      // Subtle panel/input border
+    public static readonly Color Accent = Color.FromArgb(255, 90, 31);     // Vibrant racing orange
+    public static readonly Color AccentHover = Color.FromArgb(255, 118, 62);
+    public static readonly Color Cyan = Color.FromArgb(56, 189, 248);      // Electric cyan accent
+    public static readonly Color Muted = Color.FromArgb(148, 163, 184);    // Clean slate secondary text
 
     public static void Setup(Form f, string title, int width, int height)
     {
@@ -19,8 +22,8 @@ public static class FormUi
         f.FormBorderStyle = FormBorderStyle.FixedDialog;
         f.MaximizeBox = false;
         f.BackColor = Bg;
-        f.ForeColor = Color.White;
-        f.Font = new Font("Segoe UI", 10f);
+        f.ForeColor = Color.FromArgb(248, 250, 252);
+        f.Font = new Font("Segoe UI", 10f, FontStyle.Regular);
     }
 
     public static Label AddLabel(Control parent, string text, int x, int y,
@@ -28,9 +31,11 @@ public static class FormUi
     {
         var l = new Label
         {
-            Text = text, AutoSize = true, Location = new Point(x, y),
+            Text = text,
+            AutoSize = true,
+            Location = new Point(x, y),
             Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular),
-            ForeColor = muted ? Muted : Color.White
+            ForeColor = muted ? Muted : Color.FromArgb(248, 250, 252)
         };
         parent.Controls.Add(l);
         return l;
@@ -40,8 +45,10 @@ public static class FormUi
     {
         var t = new TextBox
         {
-            Location = new Point(x, y), Width = width,
-            BackColor = Field, ForeColor = Color.White,
+            Location = new Point(x, y),
+            Width = width,
+            BackColor = Field,
+            ForeColor = Color.FromArgb(248, 250, 252),
             BorderStyle = BorderStyle.FixedSingle,
             UseSystemPasswordChar = password
         };
@@ -54,9 +61,13 @@ public static class FormUi
     {
         var n = new NumericUpDown
         {
-            Location = new Point(x, y), Width = width,
-            Minimum = min, Maximum = max, Value = value,
-            BackColor = Field, ForeColor = Color.White,
+            Location = new Point(x, y),
+            Width = width,
+            Minimum = min,
+            Maximum = max,
+            Value = value,
+            BackColor = Field,
+            ForeColor = Color.FromArgb(248, 250, 252),
             BorderStyle = BorderStyle.FixedSingle
         };
         parent.Controls.Add(n);
@@ -67,9 +78,11 @@ public static class FormUi
     {
         var c = new ComboBox
         {
-            Location = new Point(x, y), Width = width,
+            Location = new Point(x, y),
+            Width = width,
             DropDownStyle = ComboBoxStyle.DropDownList,
-            BackColor = Field, ForeColor = Color.White,
+            BackColor = Field,
+            ForeColor = Color.FromArgb(248, 250, 252),
             FlatStyle = FlatStyle.Flat
         };
         parent.Controls.Add(c);
@@ -79,15 +92,24 @@ public static class FormUi
     public static Button AddButton(Control parent, string text, int x, int y, int width,
         int height = 38, bool primary = true)
     {
+        Color baseColor = primary ? Accent : Field;
+        Color hoverColor = primary ? AccentHover : Color.FromArgb(36, 50, 80);
+
         var b = new Button
         {
-            Text = text, Location = new Point(x, y), Size = new Size(width, height),
+            Text = text,
+            Location = new Point(x, y),
+            Size = new Size(width, height),
             FlatStyle = FlatStyle.Flat,
-            BackColor = primary ? Accent : Field,
-            ForeColor = Color.White,
+            BackColor = baseColor,
+            ForeColor = Color.FromArgb(248, 250, 252),
+            Font = new Font("Segoe UI", 10f, primary ? FontStyle.Bold : FontStyle.Regular),
             Cursor = Cursors.Hand
         };
-        b.FlatAppearance.BorderSize = 0;
+        b.FlatAppearance.BorderSize = primary ? 0 : 1;
+        b.FlatAppearance.BorderColor = primary ? Accent : Border;
+        b.FlatAppearance.MouseOverBackColor = hoverColor;
+        b.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(215, 72, 20) : Color.FromArgb(18, 26, 44);
         parent.Controls.Add(b);
         return b;
     }
@@ -96,8 +118,12 @@ public static class FormUi
     {
         var l = new LinkLabel
         {
-            Text = text, AutoSize = true, Location = new Point(x, y),
-            LinkColor = Accent, ActiveLinkColor = Color.White
+            Text = text,
+            AutoSize = true,
+            Location = new Point(x, y),
+            LinkColor = Cyan,
+            ActiveLinkColor = Color.FromArgb(248, 250, 252),
+            VisitedLinkColor = Cyan
         };
         parent.Controls.Add(l);
         return l;
@@ -107,7 +133,8 @@ public static class FormUi
     {
         var g = new DataGridView
         {
-            Location = new Point(x, y), Size = new Size(width, height),
+            Location = new Point(x, y),
+            Size = new Size(width, height),
             ReadOnly = true,
             AllowUserToAddRows = false,
             AllowUserToDeleteRows = false,
@@ -117,17 +144,19 @@ public static class FormUi
             MultiSelect = false,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
             BackgroundColor = Field,
-            BorderStyle = BorderStyle.None,
-            GridColor = Bg,
+            BorderStyle = BorderStyle.FixedSingle,
+            GridColor = Border,
             EnableHeadersVisualStyles = false
         };
-        g.ColumnHeadersDefaultCellStyle.BackColor = Accent;
-        g.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
-        g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Accent;
+        g.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(30, 41, 68);
+        g.ColumnHeadersDefaultCellStyle.ForeColor = Cyan;
+        g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+        g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Color.FromArgb(30, 41, 68);
+        g.ColumnHeadersDefaultCellStyle.SelectionForeColor = Cyan;
         g.DefaultCellStyle.BackColor = Field;
-        g.DefaultCellStyle.ForeColor = Color.White;
-        g.DefaultCellStyle.SelectionBackColor = Color.FromArgb(90, 90, 120);
-        g.DefaultCellStyle.SelectionForeColor = Color.White;
+        g.DefaultCellStyle.ForeColor = Color.FromArgb(248, 250, 252);
+        g.DefaultCellStyle.SelectionBackColor = Accent;
+        g.DefaultCellStyle.SelectionForeColor = Color.FromArgb(248, 250, 252);
         parent.Controls.Add(g);
         return g;
     }
