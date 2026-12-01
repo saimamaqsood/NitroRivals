@@ -45,12 +45,12 @@ public class RaceEngine
 
     private void CheckCarCollisions()
     {
-        if (Elapsed < 2.0) return;
+        if (Elapsed < 3.5 || Player.Distance < 55.0) return;
 
         foreach (var other in _drivers)
         {
             if (ReferenceEquals(other, Player)) continue;
-            if (other.Lane == Player.Lane && Math.Abs(other.Distance - Player.Distance) < 4.5)
+            if (other.Lane == Player.Lane && Math.Abs(other.Distance - Player.Distance) < 1.2)
             {
                 IsCrashed = true;
                 break;
