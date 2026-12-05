@@ -424,3 +424,17 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+# Unity project (NitroRivals3D)
+NitroRivals3D/[Ll]ibrary/
+NitroRivals3D/[Tt]emp/
+NitroRivals3D/[Oo]bj/
+NitroRivals3D/[Bb]uild/
+NitroRivals3D/[Bb]uilds/
+NitroRivals3D/[Ll]ogs/
+NitroRivals3D/[Uu]ser[Ss]ettings/
+NitroRivals3D/[Mm]emoryCaptures/
+NitroRivals3D/.vs/
+NitroRivals3D/*.csproj
+NitroRivals3D/*.sln
+NitroRivals3D/*.suo
+NitroRivals3D/*.user
