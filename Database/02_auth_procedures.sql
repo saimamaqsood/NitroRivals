@@ -1,12 +1,7 @@
-/* ==========================================================
-   Nitro Rivals - 02_auth_procedures.sql
-   Run AFTER standalone.sql (same database).
-   Adds: sp_VerifyOtp, sp_ResendOtp, sp_GetPlayerLogin,
-         sp_GetAdminLogin, sp_SeedAdminPassword
-   Later: paste these into standalone.sql so one script builds all.
-   ========================================================== */
 USE NitroRivals;
 GO
+
+/* Adds: sp_VerifyOtp, sp_ResendOtp, sp_GetPlayerLogin, sp_GetAdminLogin, sp_SeedAdminPassword */
 
 DROP PROCEDURE IF EXISTS sp_VerifyOtp;
 DROP PROCEDURE IF EXISTS sp_ResendOtp;
@@ -15,9 +10,6 @@ DROP PROCEDURE IF EXISTS sp_GetAdminLogin;
 DROP PROCEDURE IF EXISTS sp_SeedAdminPassword;
 GO
 
-/* Error numbers used (mapped to C# exceptions in PlayerRepository):
-   50010 no active OTP | 50011 OTP expired | 50012 too many attempts
-   50013 wrong OTP     | 50014 player not found | 50015 already verified */
 CREATE PROCEDURE sp_VerifyOtp
     @PlayerId INT,
     @OtpHash  VARBINARY(64)
@@ -46,7 +38,15 @@ BEGIN
     IF @Stored <> @OtpHash
     BEGIN
         UPDATE OtpCodes SET Attempts = Attempts + 1 WHERE OtpId = @OtpId;
-        THROW 50013, 'Incorrect code.', 1;
+
+        -- 3rd wrong attempt: block immediately
+        IF @Attempts + 1 >= 3
+            THROW 50012, 'Too many wrong attempts. Please request a new code.', 1;
+
+        DECLARE @Left INT = 3 - (@Attempts + 1);
+        DECLARE @Msg NVARCHAR(100) = CONCAT('Incorrect code. ', @Left,
+            CASE WHEN @Left = 1 THEN ' attempt left.' ELSE ' attempts left.' END);
+        THROW 50013, @Msg, 1;
     END
 
     BEGIN TRANSACTION;
