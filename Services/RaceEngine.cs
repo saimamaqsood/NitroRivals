@@ -15,6 +15,7 @@ public class RaceEngine
     public double Elapsed { get; private set; }
     public bool IsCrashed { get; private set; }
     public bool IsFinished => Player.IsFinished || IsCrashed;
+    public int CoinsCollected { get; private set; }
 
     public RaceEngine(
         RaceRequest request,
@@ -41,6 +42,7 @@ public class RaceEngine
         }
 
         CheckCarCollisions();
+        CheckCoinPickups();
     }
 
     private void CheckCarCollisions()
@@ -54,6 +56,19 @@ public class RaceEngine
             {
                 IsCrashed = true;
                 break;
+            }
+        }
+    }
+
+    private void CheckCoinPickups()
+    {
+        foreach (var coin in Context.Coins)
+        {
+            if (coin.IsCollected) continue;
+            if (coin.Lane == Player.Lane && Math.Abs(coin.Distance - Player.Distance) < 2.2)
+            {
+                coin.IsCollected = true;
+                CoinsCollected += coin.Value;
             }
         }
     }

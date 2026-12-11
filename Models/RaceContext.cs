@@ -13,4 +13,5 @@ public class RaceContext
 
     public Track Track { get; }
     public IReadOnlyList<Hurdle> Hurdles { get; }
+    public List<TrackCoin> Coins { get; } = new();
 }
