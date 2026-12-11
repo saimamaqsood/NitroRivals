@@ -1,29 +1,39 @@
-using System.Net;
-using System.Net.Mail;
+using System.Threading.Tasks;
+using MailKit.Net.Smtp;
+using MailKit.Security;
+using MimeKit;
 
 namespace NitroRivals.Services;
 
 public static class EmailService
 {
-    public static void SendOtp(string email, string otp)
+    public static void SendOtp(string toEmail, string otp)
     {
-        if (GameSettings.DevMode)
+        SendOtpAsync(toEmail, otp).GetAwaiter().GetResult();
+    }
+
+    public static async Task SendOtpAsync(string toEmail, string otp)
+    {
+        try
         {
-            MessageBox.Show($"[DEV MODE] Verification code for {email}:\n\n{otp}",
-                "Nitro Rivals", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
+            var message = new MimeMessage();
+            message.From.Add(new MailboxAddress("Nitro Rivals", GameSettings.SmtpFrom.Trim()));
+            message.To.Add(MailboxAddress.Parse(toEmail.Trim()));
+            message.Subject = "Nitro Rivals - Email Verification OTP";
+            message.Body = new TextPart("plain")
+            {
+                Text = $"Your 6-digit verification code is: {otp}\n\nThis code is valid for 5 minutes."
+            };
+
+            using var client = new SmtpClient();
+            await client.ConnectAsync("smtp.gmail.com", 587, SecureSocketOptions.StartTls);
+            await client.AuthenticateAsync(GameSettings.SmtpUser.Trim(), GameSettings.SmtpPassword.Trim());
+            await client.SendAsync(message);
+            await client.DisconnectAsync(true);
         }
-
-        using var message = new MailMessage(GameSettings.SmtpFrom, email,
-            "Nitro Rivals verification code",
-            $"Your Nitro Rivals verification code is {otp}. It expires in 5 minutes.");
-
-        using var client = new SmtpClient(GameSettings.SmtpHost, GameSettings.SmtpPort)
+        catch (Exception ex)
         {
-            Credentials = new NetworkCredential(GameSettings.SmtpUser, GameSettings.SmtpPassword),
-            EnableSsl = true
-        };
-
-        client.Send(message);
+            throw new InvalidOperationException($"Mail send failed: {ex.Message}", ex);
+        }
     }
 }
