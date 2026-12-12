@@ -90,9 +90,11 @@ public class RaceRepository
         return dt;
     }
 
-    public DataRow SaveRaceResult(RaceRequest request, int playerId, int playerCarId, int position, double time)
+    public DataRow SaveRaceResult(RaceRequest request, int playerId, int playerCarId, int position, double time, int coinsCollected = 0)
     {
-        int coinsEarned = position == 1 ? 150 : position == 2 ? 100 : 60;
+        int rewardCoins = position == 1 ? 150 : position == 2 ? 100 : 60;
+        int safeCollected = Math.Max(0, coinsCollected);
+        int coinsEarned = rewardCoins + safeCollected;
         int pointsEarned = position == 1 ? 50 : position == 2 ? 30 : 15;
         int newCoins = Session.Coins + coinsEarned;
         bool unlockedNext = false;

@@ -48,6 +48,7 @@ public static class RaceSetup
         var track = new Track(trackName, lengthMeters, corners);
         var hurdles = HurdleSpawner.Create(track, hurdleCount, levelNumber);
         var context = new RaceContext(track, hurdles);
+        PopulateCoins(context);
 
         Vehicle playerCar = LoadEquippedVehicle(ref carId);
         var player = new PlayerDriver("Player", playerCar);
@@ -67,6 +68,25 @@ public static class RaceSetup
         return new RaceEngine(request, context, player, drivers, carId);
     }
 
+   private static void PopulateCoins(RaceContext context)
+    {
+        context.Coins.Clear();
+        double step = 10.0; // Pehle 25.0 tha; kam karne se coins zyada aayenge
+        int id = 1;
+
+        for (double d = 25.0; d < context.Track.LengthMeters - 20.0; d += step)
+        {
+            int lane = (id + (int)(d / step)) % Track.LaneCount;
+            context.Coins.Add(new TrackCoin
+            {
+                Id = id++,
+                Distance = d,
+                Lane = lane,
+                Value = 1,
+                IsCollected = false
+            });
+        }
+    }
     private static Vehicle LoadEquippedVehicle(ref int carId)
     {
         try

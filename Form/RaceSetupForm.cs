@@ -90,4 +90,23 @@ public class RaceSetupForm : Form
 
         RaceForm.Launch(this, request);
     }
+    private static void PopulateCoins(RaceContext context)
+{
+    context.Coins.Clear();
+    double step = 25.0;
+    int id = 1;
+
+    for (double d = 35.0; d < context.Track.LengthMeters - 25.0; d += step)
+    {
+        int lane = (id + (int)(d / step)) % Track.LaneCount;
+        context.Coins.Add(new TrackCoin
+        {
+            Id = id++,
+            Distance = d,
+            Lane = lane,
+            Value = 1,
+            IsCollected = false
+        });
+    }
+}
 }
