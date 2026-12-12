@@ -10,6 +10,9 @@ public class PlayerDriver : DriverBase
     /// <summary>Set true while the nitro key (Space) is held.</summary>
     public bool NitroPressed { get; set; }
 
+    /// <summary>-1 = brake/slow, 0 = normal, +1 = accelerate/speed up.</summary>
+    public int ThrottleInput { get; set; }
+
     /// <summary>-1 = left lane, +1 = right lane.</summary>
     public void MoveLane(int delta) => Lane = Lane + delta;
 

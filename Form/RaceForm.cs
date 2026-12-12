@@ -32,6 +32,7 @@ public class RaceForm : Form
     private bool _saved;
     private int _lastHurdlesHit;
     private int _lastCoinsCollected;
+    private int _throttleDirection; // -1 = slow/brake, 0 = normal, +1 = accelerate
 
     /// <summary>Result of sp_SaveRaceResult, or null if the race was abandoned or crashed.</summary>
     public DataRow? Outcome { get; private set; }
@@ -76,8 +77,17 @@ public class RaceForm : Form
         FormClosing += (s, e) => _timer.Stop();
         KeyUp += (s, e) =>
         {
-            if (e.KeyCode == Keys.Space) _engine.Player.NitroPressed = false;
+            if (e.KeyCode == Keys.Space)
+                _engine.Player.NitroPressed = false;
+            else if (e.KeyCode == Keys.Up || e.KeyCode == Keys.Down)
+                SetThrottle(0);
         };
+    }
+
+    private void SetThrottle(int direction)
+    {
+        _throttleDirection = Math.Clamp(direction, -1, 1);
+        _engine.Player.ThrottleInput = _throttleDirection;
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -89,6 +99,12 @@ public class RaceForm : Form
                 return true;
             case Keys.Right:
                 _engine.Player.MoveLane(1);
+                return true;
+            case Keys.Up:
+                SetThrottle(1);
+                return true;
+            case Keys.Down:
+                SetThrottle(-1);
                 return true;
             case Keys.Space:
                 _engine.Player.NitroPressed = true;
@@ -220,7 +236,7 @@ public class RaceForm : Form
         return curve;
     }
 
-   private static (Color top, Color bottom) GetSkyColors(RaceRequest request)
+    private static (Color top, Color bottom) GetSkyColors(RaceRequest request)
     {
         int seed = (request.LevelId ?? request.LevelNumber) + request.TrackId;
         int bucket = Math.Abs(seed) % 3;
@@ -763,8 +779,8 @@ public class RaceForm : Form
 
         g.DrawString(p.Vehicle.ToString(), HudSmall, vehicleBrush, new RectangleF(left, y, hudWidth - 28, 42));
 
-        g.DrawString("Left / Right   Change Lane\nSpace          Nitro Boost\nEsc            Quit Race",
-            HudSmall, mutedBrush, left, size.Height - 74);
+        g.DrawString("Left / Right   Change Lane\nUp / Down      Speed / Brake\nSpace          Nitro Boost\nEsc            Quit Race",
+            HudSmall, mutedBrush, left, size.Height - 86);
     }
 
     private class RaceCanvas : Panel

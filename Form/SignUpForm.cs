@@ -9,8 +9,13 @@ public class SignUpForm : Form
     private readonly TextBox _txtEmail;
     private readonly TextBox _txtPass;
     private readonly TextBox _txtConfirm;
+    private readonly Button _btnTogglePass;
+    private readonly Button _btnToggleConfirm;
     private readonly Button _btnSignUp;
     private readonly AuthService _auth = new();
+
+    private bool _showPass;
+    private bool _showConfirm;
 
     public SignUpForm()
     {
@@ -27,9 +32,29 @@ public class SignUpForm : Form
 
         FormUi.AddLabel(this, "Password (min 6 characters)", 50, 225);
         _txtPass = FormUi.AddTextBox(this, 50, 250, password: true);
+        _txtPass.Width = 240;
+
+        var togglePass = CreateEyeButton(296, 249);
+        togglePass.Click += (s, e) =>
+        {
+            _showPass = !_showPass;
+            ApplyPasswordVisibility(_txtPass, togglePass, _showPass);
+        };
+        _btnTogglePass = togglePass;
+        Controls.Add(_btnTogglePass);
 
         FormUi.AddLabel(this, "Confirm password", 50, 290);
         _txtConfirm = FormUi.AddTextBox(this, 50, 315, password: true);
+        _txtConfirm.Width = 240;
+
+        var toggleConfirm = CreateEyeButton(296, 314);
+        toggleConfirm.Click += (s, e) =>
+        {
+            _showConfirm = !_showConfirm;
+            ApplyPasswordVisibility(_txtConfirm, toggleConfirm, _showConfirm);
+        };
+        _btnToggleConfirm = toggleConfirm;
+        Controls.Add(_btnToggleConfirm);
 
         _btnSignUp = FormUi.AddButton(this, "SIGN UP", 50, 375, 280);
         var btnBack = FormUi.AddButton(this, "Back to login", 50, 425, 280, primary: false);
@@ -37,6 +62,30 @@ public class SignUpForm : Form
         AcceptButton = _btnSignUp;
         _btnSignUp.Click += OnSignUp;
         btnBack.Click += (s, e) => Close();
+    }
+
+    private static Button CreateEyeButton(int x, int y)
+    {
+        var btn = new Button
+        {
+            Text = "👁",
+            Location = new Point(x, y),
+            Size = new Size(34, 24),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(30, 41, 59),
+            ForeColor = Color.FromArgb(203, 213, 225),
+            TabStop = false,
+            Cursor = Cursors.Hand
+        };
+        btn.FlatAppearance.BorderColor = Color.FromArgb(71, 85, 105);
+        return btn;
+    }
+
+    private static void ApplyPasswordVisibility(TextBox box, Button btn, bool visible)
+    {
+        box.UseSystemPasswordChar = !visible;
+        box.PasswordChar = visible ? '\0' : '●';
+        btn.ForeColor = visible ? Color.FromArgb(250, 204, 21) : Color.FromArgb(203, 213, 225);
     }
 
     private void OnSignUp(object? sender, EventArgs e)

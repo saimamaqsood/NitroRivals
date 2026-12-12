@@ -6,8 +6,11 @@ public class LoginForm : Form
 {
     private readonly TextBox _txtUser;
     private readonly TextBox _txtPass;
+    private readonly Button _btnTogglePass;
     private readonly Button _btnLogin;
     private readonly AuthService _auth = new();
+
+    private bool _showPass;
 
     public LoginForm()
     {
@@ -21,6 +24,28 @@ public class LoginForm : Form
 
         FormUi.AddLabel(this, "Password", 50, 180);
         _txtPass = FormUi.AddTextBox(this, 50, 205, password: true);
+        _txtPass.Width = 240;
+
+        _btnTogglePass = new Button
+        {
+            Text = "👁",
+            Location = new Point(296, 204),
+            Size = new Size(34, 24),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(30, 41, 59),
+            ForeColor = Color.FromArgb(203, 213, 225),
+            TabStop = false,
+            Cursor = Cursors.Hand
+        };
+        _btnTogglePass.FlatAppearance.BorderColor = Color.FromArgb(71, 85, 105);
+        _btnTogglePass.Click += (s, e) =>
+        {
+            _showPass = !_showPass;
+            _txtPass.UseSystemPasswordChar = !_showPass;
+            _txtPass.PasswordChar = _showPass ? '\0' : '●';
+            _btnTogglePass.ForeColor = _showPass ? Color.FromArgb(250, 204, 21) : Color.FromArgb(203, 213, 225);
+        };
+        Controls.Add(_btnTogglePass);
 
         _btnLogin = FormUi.AddButton(this, "LOGIN", 50, 255, 280);
         var link = FormUi.AddLink(this, "New player? Create an account", 50, 310);
@@ -80,6 +105,10 @@ public class LoginForm : Form
         menu.FormClosed += (s, e) =>
         {
             Session.Clear();
+            _showPass = false;
+            _txtPass.UseSystemPasswordChar = true;
+            _txtPass.PasswordChar = '●';
+            _btnTogglePass.ForeColor = Color.FromArgb(203, 213, 225);
             _txtPass.Clear();
             Show();
         };
