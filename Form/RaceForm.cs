@@ -30,6 +30,11 @@ public class RaceForm : Form
     private double _lastTime;
     private double _countdown = 3.5;
     private bool _saved;
+    private bool _isPaused;
+    private bool _isBorderlessFullScreen;
+    private FormBorderStyle _prevBorderStyle = FormBorderStyle.Sizable;
+    private FormWindowState _prevWindowState = FormWindowState.Normal;
+    private Size _normalSize = new(1020, 720);
     private int _lastHurdlesHit;
     private int _lastCoinsCollected;
     private int _throttleDirection; // -1 = slow/brake, 0 = normal, +1 = accelerate
@@ -63,7 +68,12 @@ public class RaceForm : Form
         _engine = engine;
         _playerCarId = playerCarId;
 
-        FormUi.Setup(this, "Nitro Rivals - " + request.Title, 1020, 720);
+        FormUi.Setup(this, "Nitro Rivals - " + request.Title, _normalSize.Width, _normalSize.Height);
+        ControlBox = true;
+        MinimizeBox = true;
+        MaximizeBox = true;
+        FormBorderStyle = FormBorderStyle.Sizable;
+        WindowState = FormWindowState.Maximized;
         KeyPreview = true;
 
         _canvas = new RaceCanvas { Dock = DockStyle.Fill };
@@ -74,7 +84,12 @@ public class RaceForm : Form
         _timer.Tick += OnTick;
 
         Shown += (s, e) => { _clock.Start(); _timer.Start(); };
-        FormClosing += (s, e) => _timer.Stop();
+        FormClosing += (s, e) =>
+        {
+            _timer.Stop();
+            SetThrottle(0);
+            _engine.Player.NitroPressed = false;
+        };
         KeyUp += (s, e) =>
         {
             if (e.KeyCode == Keys.Space)
@@ -90,28 +105,68 @@ public class RaceForm : Form
         _engine.Player.ThrottleInput = _throttleDirection;
     }
 
+    /// <summary>Switches between borderless full screen and normal/chhoti window.</summary>
+    public void ToggleFullScreen()
+    {
+        if (!_isBorderlessFullScreen)
+        {
+            _prevBorderStyle = FormBorderStyle;
+            _prevWindowState = WindowState;
+            FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Maximized;
+            _isBorderlessFullScreen = true;
+        }
+        else
+        {
+            FormBorderStyle = _prevBorderStyle == FormBorderStyle.None
+                ? FormBorderStyle.Sizable
+                : _prevBorderStyle;
+            WindowState = FormWindowState.Normal;
+            Size = _normalSize;
+            CenterToScreen();
+            _isBorderlessFullScreen = false;
+        }
+    }
+
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         switch (keyData)
         {
             case Keys.Left:
-                _engine.Player.MoveLane(-1);
+                if (!_isPaused) _engine.Player.MoveLane(-1);
                 return true;
             case Keys.Right:
-                _engine.Player.MoveLane(1);
+                if (!_isPaused) _engine.Player.MoveLane(1);
                 return true;
             case Keys.Up:
-                SetThrottle(1);
+                if (!_isPaused) SetThrottle(1);
                 return true;
             case Keys.Down:
-                SetThrottle(-1);
+                if (!_isPaused) SetThrottle(-1);
                 return true;
             case Keys.Space:
-                _engine.Player.NitroPressed = true;
-                SoundService.PlayNitro();
+                if (!_isPaused)
+                {
+                    _engine.Player.NitroPressed = true;
+                    SoundService.PlayNitro();
+                }
                 return true;
+            case Keys.F11:
+                ToggleFullScreen();
+                return true;
+            case Keys.P:
             case Keys.Escape:
-                Close();
+                if (_countdown <= 0 && !_engine.IsFinished && !_saved)
+                {
+                    _isPaused = !_isPaused;
+                    SetThrottle(0);
+                    _engine.Player.NitroPressed = false;
+                    _canvas.Invalidate();
+                }
+                else
+                {
+                    Close();
+                }
                 return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);
@@ -123,6 +178,12 @@ public class RaceForm : Form
         double now = _clock.Elapsed.TotalSeconds;
         double dt = Math.Min(now - _lastTime, 0.05);
         _lastTime = now;
+
+        if (_isPaused)
+        {
+            _canvas.Invalidate();
+            return;
+        }
 
         if (_countdown > 0)
             _countdown -= dt;
@@ -449,6 +510,22 @@ public class RaceForm : Form
             g.DrawString(txt, BigText, System.Drawing.Brushes.Gold,
                 viewW / 2f - sz.Width / 2f, viewH / 2f - sz.Height / 2f);
         }
+
+        if (_isPaused)
+        {
+            using var dim = new SolidBrush(Color.FromArgb(165, 0, 0, 0));
+            g.FillRectangle(dim, 0, 0, viewW, viewH);
+
+            string pauseTitle = "PAUSED";
+            string pauseHint = "Press P or Esc to Resume";
+            SizeF tSize = g.MeasureString(pauseTitle, HudTitle);
+            SizeF hSize = g.MeasureString(pauseHint, HudText);
+
+            g.DrawString(pauseTitle, HudTitle, System.Drawing.Brushes.Gold,
+                viewW / 2f - tSize.Width / 2f, viewH / 2f - 28f);
+            g.DrawString(pauseHint, HudText, System.Drawing.Brushes.White,
+                viewW / 2f - hSize.Width / 2f, viewH / 2f + 4f);
+        }
     }
 
     private static void DrawPerspectiveCoin(Graphics g, float cx, float y, float p, float spin)
@@ -759,28 +836,36 @@ public class RaceForm : Form
         g.DrawString($"Coins       {Session.Coins + _engine.CoinsCollected}", HudText, goldBrush, left, y); y += 28;
         g.DrawString($"Hurdles Hit {p.HurdlesHit}", HudText, System.Drawing.Brushes.White, left, y); y += 28;
 
+        string throttleState = _throttleDirection > 0 ? "ACCEL (+)"
+            : _throttleDirection < 0 ? "BRAKE (-)" : "CRUISE";
+        g.DrawString($"Throttle    {throttleState}", HudSmall, mutedBrush, left, y); y += 22;
+
         if (p.HitFlashTimer > 0 && !string.IsNullOrWhiteSpace(p.LastHitHurdle))
+        {
             g.DrawString($"HIT: {p.LastHitHurdle}!", HudSmall, hitBrush, left, y);
-        y += 24;
+            y += 22;
+        }
 
         g.DrawString("NITRO BOOST", HudSmall, mutedBrush, left, y); y += 19;
         float nitro = (float)(p.NitroRemaining / Math.Max(0.01, p.Vehicle.NitroSeconds));
         g.FillRectangle(cardBg, left, y, barW, 16);
         using (var fill = new SolidBrush(p.IsNitroActive ? Color.FromArgb(255, 90, 31) : Color.FromArgb(56, 189, 248)))
             g.FillRectangle(fill, left, y, barW * Math.Clamp(nitro, 0f, 1f), 16);
-        y += 32;
+        y += 30;
 
         g.DrawString("RACE PROGRESS", HudSmall, mutedBrush, left, y); y += 19;
         float progress = (float)(p.Distance / track.LengthMeters);
         g.FillRectangle(cardBg, left, y, barW, 16);
         using (var progFill = new SolidBrush(Color.FromArgb(16, 185, 129)))
             g.FillRectangle(progFill, left, y, barW * Math.Clamp(progress, 0f, 1f), 16);
-        y += 34;
+        y += 30;
 
-        g.DrawString(p.Vehicle.ToString(), HudSmall, vehicleBrush, new RectangleF(left, y, hudWidth - 28, 42));
+        int controlsTop = size.Height - 114;
+        int availVehicleH = Math.Max(20, controlsTop - y - 8);
+        g.DrawString(p.Vehicle.ToString(), HudSmall, vehicleBrush, new RectangleF(left, y, hudWidth - 28, availVehicleH));
 
-        g.DrawString("Left / Right   Change Lane\nUp / Down      Speed / Brake\nSpace          Nitro Boost\nEsc            Quit Race",
-            HudSmall, mutedBrush, left, size.Height - 86);
+        g.DrawString("Left / Right   Change Lane\nUp / Down      Speed / Brake\nSpace          Nitro Boost\nF11            Full / Small\nP / Esc        Pause Race",
+            HudSmall, mutedBrush, left, controlsTop);
     }
 
     private class RaceCanvas : Panel

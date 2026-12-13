@@ -1,4 +1,7 @@
-﻿using System.Drawing;
+﻿using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace NitroRivals.Forms;
@@ -14,16 +17,77 @@ public static class FormUi
     public static readonly Color Cyan = Color.FromArgb(56, 189, 248);      // Electric cyan accent
     public static readonly Color Muted = Color.FromArgb(148, 163, 184);    // Clean slate secondary text
 
-    public static void Setup(Form f, string title, int width, int height)
+    public static void Setup(Form f, string title, int width, int height, bool startMaximized = false)
     {
         f.Text = title;
         f.ClientSize = new Size(width, height);
         f.StartPosition = FormStartPosition.CenterScreen;
-        f.FormBorderStyle = FormBorderStyle.FixedDialog;
-        f.MaximizeBox = false;
+        f.FormBorderStyle = FormBorderStyle.Sizable;
+        f.ControlBox = true;
+        f.MinimizeBox = true;
+        f.MaximizeBox = true;
+        f.KeyPreview = true;
         f.BackColor = Bg;
         f.ForeColor = Color.FromArgb(248, 250, 252);
         f.Font = new Font("Segoe UI", 10f, FontStyle.Regular);
+
+        if (startMaximized)
+            f.WindowState = FormWindowState.Maximized;
+
+        AttachFullScreenToggle(f, width, height);
+    }
+
+    public static void CenterControlsOnResize(Form form, int designWidth, int designHeight)
+    {
+        if (form.Controls.Count == 0) return;
+
+        var initialLocations = form.Controls
+            .Cast<Control>()
+            .ToDictionary(c => c, c => c.Location);
+
+        void Realign()
+        {
+            if (form.WindowState == FormWindowState.Minimized) return;
+
+            int offsetX = Math.Max(0, (form.ClientSize.Width - designWidth) / 2);
+            int offsetY = Math.Max(0, (form.ClientSize.Height - designHeight) / 2);
+
+            foreach (var kvp in initialLocations)
+            {
+                kvp.Key.Location = new Point(kvp.Value.X + offsetX, kvp.Value.Y + offsetY);
+            }
+        }
+
+        form.Shown += (_, _) => Realign();
+        form.Resize += (_, _) => Realign();
+    }
+
+    private static void AttachFullScreenToggle(Form form, int normalWidth, int normalHeight)
+    {
+        if (form.Tag is bool) return;
+        form.Tag = false;
+
+        form.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Keys.F11) return;
+            e.Handled = true;
+
+            bool isFull = form.Tag is true;
+            if (!isFull)
+            {
+                form.FormBorderStyle = FormBorderStyle.None;
+                form.WindowState = FormWindowState.Maximized;
+                form.Tag = true;
+            }
+            else
+            {
+                form.FormBorderStyle = FormBorderStyle.Sizable;
+                form.WindowState = FormWindowState.Normal;
+                form.ClientSize = new Size(normalWidth, normalHeight);
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.Tag = false;
+            }
+        };
     }
 
     public static Label AddLabel(Control parent, string text, int x, int y,
