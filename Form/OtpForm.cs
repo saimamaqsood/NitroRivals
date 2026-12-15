@@ -15,8 +15,8 @@ public class OtpForm : Form
     private readonly AuthService _auth = new();
     private int _cooldown;
 
-    private static readonly Color ErrorColor = Color.FromArgb(255, 80, 80);
-    private static readonly Color OkColor = Color.FromArgb(90, 210, 120);
+    private static readonly Color ErrorColor = Theme.Pink;
+    private static readonly Color OkColor = Theme.Lime;
 
     public OtpForm(int playerId, string email)
     {
@@ -24,14 +24,25 @@ public class OtpForm : Form
         _email = email;
 
         FormUi.Setup(this, "Nitro Rivals - Verify Email", 380, 360);
+        BackColor = Theme.Background;
+        ResizeRedraw = true;
 
-        FormUi.AddLabel(this, "VERIFY EMAIL", 50, 20, 18f, true);
-        FormUi.AddLabel(this, $"Enter the 6-digit code sent to\n{email}", 50, 62, 9.5f, muted: true);
+        // Heading in two colours
+        var h1 = FormUi.AddLabel(this, "VERIFY", 50, 20, 18f, true);
+        h1.ForeColor = Theme.Cyan;
+        var h2 = FormUi.AddLabel(this, "EMAIL", 50 + h1.PreferredWidth - 6, 20, 18f, true);
+        h2.ForeColor = Theme.Orange;
+
+        FormUi.AddLabel(this, "Enter the 6-digit code sent to", 50, 62, 9.5f, muted: true);
+        var lblMail = FormUi.AddLabel(this, email, 50, 82, 9.5f);
+        lblMail.ForeColor = Theme.Lime;
 
         _txtOtp = FormUi.AddTextBox(this, 50, 120, 280);
         _txtOtp.MaxLength = 6;
-        _txtOtp.Font = new Font("Segoe UI", 16f);
+        _txtOtp.Font = new Font("Segoe UI Semibold", 18f);
         _txtOtp.TextAlign = HorizontalAlignment.Center;
+        _txtOtp.BackColor = Theme.Panel;
+        _txtOtp.ForeColor = Theme.Text;
         // digits only
         _txtOtp.KeyPress += (s, e) =>
         {
@@ -42,7 +53,11 @@ public class OtpForm : Form
         _btnResend = FormUi.AddButton(this, "Resend code", 50, 225, 135, primary: false);
         var btnLater = FormUi.AddButton(this, "Later", 195, 225, 135, primary: false);
 
-        // Status message (red = error, green = success)
+        Theme.StyleButton(_btnVerify, Theme.Cyan,   Theme.Background, Theme.CyanHover);
+        Theme.StyleButton(_btnResend, Theme.Purple, Theme.Text,       Theme.PurpleHover);
+        Theme.StyleButton(btnLater,   Theme.Orange, Theme.Background, Theme.OrangeHover);
+
+        // Status message (pink = error, lime = success)
         _lblStatus = new Label
         {
             Text = "",
@@ -67,13 +82,28 @@ public class OtpForm : Form
         StartCooldown(); // code was just sent, so resend waits 30s
     }
 
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        Color[] c = { Theme.Cyan, Theme.Purple, Theme.Lime, Theme.Orange, Theme.Pink };
+        int w = ClientSize.Width / c.Length;
+        for (int i = 0; i < c.Length; i++)
+        {
+            using var b = new SolidBrush(c[i]);
+            int width = i == c.Length - 1 ? ClientSize.Width - i * w : w;
+            e.Graphics.FillRectangle(b, i * w, 0, width, 5);
+        }
+    }
+
     private void OnVerify(object? sender, EventArgs e)
     {
         _lblStatus.Text = "";
         try
         {
             _auth.VerifyOtp(_playerId, _email, _txtOtp.Text.Trim());
-            FormUi.Info("Account verified!\nYou received 500 coins and a starter car.\nYou can log in now.");
+            ThemedDialog.Show(this, "WELCOME TO THE GRID!",
+    "Account verified. Engine's warm!\n+500 coins in your pocket and a starter car in your garage.\nGo make your rivals cry a little. You can log in now.",
+    Theme.Lime);
             DialogResult = DialogResult.OK;
             Close();
         }
@@ -123,10 +153,16 @@ public class OtpForm : Form
         }
     }
 
+    private void SetResendActive(bool active)
+    {
+        _btnResend.Enabled = active;
+        _btnResend.BackColor = active ? Theme.Purple : Theme.Panel;
+    }
+
     private void StartCooldown()
     {
         _cooldown = 30;
-        _btnResend.Enabled = false;
+        SetResendActive(false);
         _btnResend.Text = $"Resend in {_cooldown}s";
         _timer.Start();
     }
@@ -137,7 +173,7 @@ public class OtpForm : Form
         if (_cooldown <= 0)
         {
             _timer.Stop();
-            _btnResend.Enabled = true;
+            SetResendActive(true);
             _btnResend.Text = "Resend code";
         }
         else

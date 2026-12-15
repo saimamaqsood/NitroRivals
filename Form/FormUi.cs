@@ -6,16 +6,16 @@ using System.Windows.Forms;
 
 namespace NitroRivals.Forms;
 
-/// <summary>Helpers so every screen has a cohesive modern racing look.</summary>
+/// <summary>Helpers so every screen has a cohesive modern racing look. Colours come from Theme.cs.</summary>
 public static class FormUi
 {
-    public static readonly Color Bg = Color.FromArgb(11, 17, 32);          // Deep carbon navy
-    public static readonly Color Field = Color.FromArgb(24, 34, 56);       // Elevated slate surface
-    public static readonly Color Border = Color.FromArgb(45, 62, 95);      // Subtle panel/input border
-    public static readonly Color Accent = Color.FromArgb(255, 90, 31);     // Vibrant racing orange
-    public static readonly Color AccentHover = Color.FromArgb(255, 118, 62);
-    public static readonly Color Cyan = Color.FromArgb(56, 189, 248);      // Electric cyan accent
-    public static readonly Color Muted = Color.FromArgb(148, 163, 184);    // Clean slate secondary text
+    public static readonly Color Bg = Theme.Background;
+    public static readonly Color Field = Theme.Panel;
+    public static readonly Color Border = Color.FromArgb(45, 62, 95);
+    public static readonly Color Accent = Theme.Cyan;
+    public static readonly Color AccentHover = Theme.CyanHover;
+    public static readonly Color Cyan = Theme.Cyan;
+    public static readonly Color Muted = Theme.Muted;
 
     public static void Setup(Form f, string title, int width, int height, bool startMaximized = false)
     {
@@ -166,14 +166,15 @@ public static class FormUi
             Size = new Size(width, height),
             FlatStyle = FlatStyle.Flat,
             BackColor = baseColor,
-            ForeColor = Color.FromArgb(248, 250, 252),
+            // cyan is bright, so the primary button gets dark text for readability
+            ForeColor = primary ? Theme.Background : Color.FromArgb(248, 250, 252),
             Font = new Font("Segoe UI", 10f, primary ? FontStyle.Bold : FontStyle.Regular),
             Cursor = Cursors.Hand
         };
         b.FlatAppearance.BorderSize = primary ? 0 : 1;
         b.FlatAppearance.BorderColor = primary ? Accent : Border;
         b.FlatAppearance.MouseOverBackColor = hoverColor;
-        b.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(215, 72, 20) : Color.FromArgb(18, 26, 44);
+        b.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(0, 170, 210) : Color.FromArgb(18, 26, 44);
         parent.Controls.Add(b);
         return b;
     }
@@ -219,7 +220,7 @@ public static class FormUi
         g.ColumnHeadersDefaultCellStyle.SelectionForeColor = Cyan;
         g.DefaultCellStyle.BackColor = Field;
         g.DefaultCellStyle.ForeColor = Color.FromArgb(248, 250, 252);
-        g.DefaultCellStyle.SelectionBackColor = Accent;
+        g.DefaultCellStyle.SelectionBackColor = Theme.Purple;
         g.DefaultCellStyle.SelectionForeColor = Color.FromArgb(248, 250, 252);
         parent.Controls.Add(g);
         return g;
