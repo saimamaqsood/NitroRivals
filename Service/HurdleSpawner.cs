@@ -10,31 +10,51 @@ public static class HurdleSpawner
     {
         rng ??= new Random();
         var hurdles = new List<Hurdle>();
-        int toughCount = Math.Max(14, (int)Math.Ceiling(hurdleCount * 1.6));
+        int toughCount = (int)((track.LengthMeters - 280) / 45);   // one after another, about every 45 m
         if (toughCount <= 0) return hurdles;
 
         double start = 140;
         double end = track.LengthMeters - 140;
-        double slot = (end - start) / toughCount;
+        double span = end - start;
 
         for (int i = 0; i < toughCount; i++)
         {
-            double position = start + slot * i + rng.NextDouble() * slot * 0.55;
+            // hurdles get closer together towards the finish
+            double position = start + span * Math.Pow((i + rng.NextDouble() * 0.15) / toughCount, 0.9);
             int lane = rng.Next(Track.LaneCount);
-            hurdles.Add(CreateRandom(levelNumber + 2, position, lane, rng));
+            double part = position / track.LengthMeters;
+            bool footballs = part > 0.25 && part < 0.36;   // only one football zone
+
+            if (footballs)          // many balls close together: weave between them
+            {
+                for (int k = 0; k < 5; k++)
+                    hurdles.Add(new BallHurdle(position + k * 8, (lane + k) % Track.LaneCount, k % 2 == 0));
+            }
+            else if (part > 0.46 && part < 0.64)    // a few giant cutters in the tunnel
+            {
+                if (i % 2 == 0) hurdles.Add(new FanHurdle(position, lane));
+            }
+            else
+                hurdles.Add(CreateRandom(levelNumber + 2, position, lane, rng));
         }
         return hurdles;
     }
 
     private static Hurdle CreateRandom(int level, double position, int lane, Random rng)
     {
-        int types = level <= 3 ? 2 : 3;
+        int types = 8;   // har level par moving hurdles bhi
 
         return rng.Next(types) switch
         {
             0 => (Hurdle)new TyreHurdle(position, lane),
             1 => new OilPatch(position, lane),
-            _ => new StoppedCarHurdle(position, lane)
+            2 => new StoppedCarHurdle(position, lane),
+            3 => new HammerHurdle(position, lane),
+            4 => new SlidingBarrier(position, lane),
+            5 => new TruckHurdle(position, lane),
+            6 => new LaserGate(position, lane),
+            7 => new BoostPad(position, lane),
+            _ => new TyreHurdle(position, lane)
         };
     }
 }

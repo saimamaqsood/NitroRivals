@@ -16,6 +16,16 @@ public abstract class DriverBase : IDriver
     private double _stunTimer;
     private double _stunMultiplier = 1.0;
     private int _lane = 1;
+    public void SetLane(int lane)
+    {
+        Lane = lane;
+    }
+
+    public void HoldBehind(double distance, double speed)
+    {
+        Distance = Math.Max(0, distance);
+        Speed = Math.Max(0, speed);
+    }
 
     protected DriverBase(string name, Vehicle vehicle)
     {

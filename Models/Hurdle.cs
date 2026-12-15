@@ -5,6 +5,7 @@ namespace NitroRivals.Models;
 /// <summary>Abstract road obstacle. Each subclass defines what happens on a hit.</summary>
 public abstract class Hurdle
 {
+    public virtual void Update(double elapsed) { }
     public const double Length = 8;   // metres of road the obstacle covers
 
     private double _position;

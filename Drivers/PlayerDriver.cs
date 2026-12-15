@@ -12,6 +12,13 @@ public class PlayerDriver : DriverBase
 
     /// <summary>-1 = brake/slow, 0 = normal, +1 = accelerate/speed up.</summary>
     public int ThrottleInput { get; set; }
+    public bool ReversePressed { get; set; }
+
+    public int SpeedSetting { get; set; }
+
+    public bool IsJumping { get; set; }
+
+    public double JumpHeight { get; set; }
 
     /// <summary>-1 = left lane, +1 = right lane.</summary>
     public void MoveLane(int delta) => Lane = Lane + delta;

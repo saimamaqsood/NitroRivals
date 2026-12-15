@@ -1,4 +1,4 @@
-using System.Drawing.Drawing2D;
+﻿using System.Drawing.Drawing2D;
 using System.Runtime.CompilerServices;
 using NitroRivals.Drivers;
 using NitroRivals.Hurdles;
@@ -28,13 +28,13 @@ internal static class Scene3D
     {
         double z = v.Z - _camZ;
         p = default;
-        if (z < 2) return false;
+        if (z < 0.5) return false;
         double x = v.X - _camX - _slope * z;
         p = new PointF((float)(_cx + _f * x / z), (float)(_horizon + _f * (_camY - v.Y) / z));
         return true;
     }
 
-    private static float Px(double metres, double z) => (float)(_f * metres / Math.Max(2, z - _camZ));
+    private static float Px(double metres, double z) => (float)(_f * metres / Math.Max(0.5, z - _camZ));
 
     private static void Poly(Color c, params V[] pts)
     {
@@ -139,8 +139,9 @@ internal static class Scene3D
     /// <summary>Rear view of a sports car, 100 units wide, scaled by distance.</summary>
     private static void Car(Color c, double x, double z, double up)
     {
-        if (!Project(At(x, 0, z - 2), out var ground) || !Project(At(x, up, z - 2), out var at)) return;
-        float scale = Px(2.9, z - 2) / 100f;
+        double drawZ = Math.Max(z - 2, _camZ + 1.5);
+        if (!Project(At(x, 0, drawZ), out var ground) || !Project(At(x, up, drawZ), out var at)) return;
+        float scale = Px(2.9, drawZ) / 100f;
         var state = _g.Save();
         _g.TranslateTransform(ground.X, ground.Y);
         _g.ScaleTransform(scale, scale);
@@ -406,45 +407,45 @@ internal static class Scene3D
 
             if (road)
             {
-            if (tunnel)   // round blue cave you drive through
-            {
-                V Arc(int k, double az) => At(10 * Math.Cos((-12 + k * 17) * Math.PI / 180),
-                    Math.Max(0, 3 + 10 * Math.Sin((-12 + k * 17) * Math.PI / 180)), az);
-                for (int k = 0; k < 12; k++)
+                if (tunnel)   // round blue cave you drive through
                 {
-                    double glow = 0.45 + 0.75 * Math.Abs(k - 5.5) / 5.5;
-                    Poly(Shade(Color.FromArgb(14, odd ? 80 : 100, odd ? 175 : 200), glow),
-                        Arc(k, near), Arc(k + 1, near), Arc(k + 1, z1), Arc(k, z1));
-                    if ((int)(z0 / seg) % 5 == 0) Line(Color.DeepSkyBlue, 0.2, Arc(k, z0), Arc(k + 1, z0));
+                    V Arc(int k, double az) => At(10 * Math.Cos((-12 + k * 17) * Math.PI / 180),
+                        Math.Max(0, 3 + 10 * Math.Sin((-12 + k * 17) * Math.PI / 180)), az);
+                    for (int k = 0; k < 12; k++)
+                    {
+                        double glow = 0.45 + 0.75 * Math.Abs(k - 5.5) / 5.5;
+                        Poly(Shade(Color.FromArgb(14, odd ? 80 : 100, odd ? 175 : 200), glow),
+                            Arc(k, near), Arc(k + 1, near), Arc(k + 1, z1), Arc(k, z1));
+                        if ((int)(z0 / seg) % 5 == 0) Line(Color.DeepSkyBlue, 0.2, Arc(k, z0), Arc(k + 1, z0));
+                    }
                 }
-            }
-            else
-            {
-                foreach (int side in new[] { -1, 1 })
+                else
                 {
-                    Strip(Color.FromArgb(60, 180, 245), side * Half, side * 9.2, 0, 0);            // blue apron
-                    Strip(odd ? Color.FromArgb(190, 45, 90) : Color.FromArgb(165, 35, 75), side * 9.2, side * 9.8, 0, 1.6);
-                    if (part < 0.82 || part > 1.05) continue;
-                    Strip(Color.FromArgb(30, 32, 56), side * 9.8, side * 14, 0, 0);                       // dark floor
-                    Strip(Color.FromArgb(40, odd ? 125 : 140, 225), side * 10.5, side * 11, 1.8, 4.5);   // blue panels
-                    Strip(Color.FromArgb(14, 16, 34), side * 11, side * 14, 4.5, 9.5);                   // dark roof edge
+                    foreach (int side in new[] { -1, 1 })
+                    {
+                        Strip(Color.FromArgb(60, 180, 245), side * Half, side * 9.2, 0, 0);            // blue apron
+                        Strip(odd ? Color.FromArgb(190, 45, 90) : Color.FromArgb(165, 35, 75), side * 9.2, side * 9.8, 0, 1.6);
+                        if (part < 0.82 || part > 1.05) continue;
+                        Strip(Color.FromArgb(30, 32, 56), side * 9.8, side * 14, 0, 0);                       // dark floor
+                        Strip(Color.FromArgb(40, odd ? 125 : 140, 225), side * 10.5, side * 11, 1.8, 4.5);   // blue panels
+                        Strip(Color.FromArgb(14, 16, 34), side * 11, side * 14, 4.5, 9.5);                   // dark roof edge
+                    }
                 }
-            }
 
-            Strip(tunnel ? Color.FromArgb(18, 26, 62) : Color.FromArgb(66, 76, 102), -Half, Half, 0, 0);
-            foreach (int side in new[] { -1, 1 })
-                Strip(odd ? Color.FromArgb(230, 55, 85) : Color.White, side * (Half - 0.8), side * Half, 0.02, 0.02);
-            if (odd)
-                for (int lane = 1; lane < Track.LaneCount; lane++)
-                    Strip(Color.FromArgb(120, 220, 230, 255), LaneX(lane) - LaneW / 2 - 0.07,
-                        LaneX(lane) - LaneW / 2 + 0.07, 0.02, 0.02);
+                Strip(tunnel ? Color.FromArgb(18, 26, 62) : Color.FromArgb(66, 76, 102), -Half, Half, 0, 0);
+                foreach (int side in new[] { -1, 1 })
+                    Strip(odd ? Color.FromArgb(230, 55, 85) : Color.White, side * (Half - 0.8), side * Half, 0.02, 0.02);
+                if (odd)
+                    for (int lane = 1; lane < Track.LaneCount; lane++)
+                        Strip(Color.FromArgb(120, 220, 230, 255), LaneX(lane) - LaneW / 2 - 0.07,
+                            LaneX(lane) - LaneW / 2 + 0.07, 0.02, 0.02);
                 continue;
             }
 
             bool In(double z) => z >= z0 && z < z1;
 
             if (!tunnel && (int)(z0 / seg) % 40 == 8) Gantry(z0, time, null);
-            if (In(length)) Gantry(length, time, "★ FINISH ★");
+            if (In(length)) Gantry(length, time, "Γÿà FINISH Γÿà");
             for (int k = 0; k < 4; k++)   // 4 fire jets on each side, every one on a short black stand
             {
                 double jz = length - 95 + k * 22;
@@ -475,25 +476,28 @@ internal static class Scene3D
 
             foreach (var h in engine.Context.Hurdles.Where(item => In(item.Position + 4)))
                 DrawHurdle(h, time);
+        }
 
-            foreach (var d in engine.Drivers.Where(o => In(o.Distance)).OrderByDescending(o => o.Distance))
-            {
-                bool me = ReferenceEquals(d, player);
-                double x = Lanes.GetOrCreateValue(d).X;
-                double up = me ? player.JumpHeight * 3 : 0;
-                Color paint = Color.FromArgb(25, 95, 235);
-                if (!me) paint = new[] { Color.FromArgb(245, 170, 20), Color.WhiteSmoke, Color.FromArgb(215, 35, 55), Color.SeaGreen }
-                    [Math.Abs(d.Name.Sum(ch => (int)ch)) % 4];
-                Car(paint, x, d.Distance, up);
+        // Draw all visible drivers once in back-to-front order so none get clipped by segment boundaries
+        foreach (var d in engine.Drivers
+            .Where(o => o.Distance >= _camZ - 4.0 && o.Distance <= _camZ + 225.0)
+            .OrderByDescending(o => o.Distance))
+        {
+            bool me = ReferenceEquals(d, player);
+            double x = Lanes.GetOrCreateValue(d).X;
+            double up = me ? player.JumpHeight * 3 : 0;
+            Color paint = Color.FromArgb(25, 95, 235);
+            if (!me) paint = new[] { Color.FromArgb(245, 170, 20), Color.WhiteSmoke, Color.FromArgb(215, 35, 55), Color.SeaGreen }
+                [Math.Abs(d.Name.Sum(ch => (int)ch)) % 4];
+            Car(paint, x, d.Distance, up);
 
-                if (me || !Project(At(x, 3, d.Distance), out var tag)) continue;   // no label on my car
-                int rank = engine.GetPosition(d);
-                string label = rank == 1 ? "1st" : rank == 2 ? "2nd" : rank == 3 ? "3rd" : rank + "th";
-                float fs = Math.Clamp(Px(0.8, d.Distance), 9f, 26f);
-                using var font = new Font("Segoe UI", fs, FontStyle.Bold | FontStyle.Italic, GraphicsUnit.Pixel);
-                g.FillRectangle(System.Drawing.Brushes.Black, tag.X - fs * 1.2f, tag.Y - fs, fs * 2.4f, fs * 1.4f);
-                g.DrawString(label, font, System.Drawing.Brushes.White, tag.X - fs, tag.Y - fs * 0.95f);
-            }
+            if (me || !Project(At(x, 3, d.Distance), out var tag)) continue;   // no label on my car
+            int rank = engine.GetPosition(d);
+            string label = rank == 1 ? "1st" : rank == 2 ? "2nd" : rank == 3 ? "3rd" : rank + "th";
+            float fs = Math.Clamp(Px(0.8, d.Distance), 9f, 26f);
+            using var font = new Font("Segoe UI", fs, FontStyle.Bold | FontStyle.Italic, GraphicsUnit.Pixel);
+            g.FillRectangle(System.Drawing.Brushes.Black, tag.X - fs * 1.2f, tag.Y - fs, fs * 2.4f, fs * 1.4f);
+            g.DrawString(label, font, System.Drawing.Brushes.White, tag.X - fs, tag.Y - fs * 0.95f);
         }
     }
 }
