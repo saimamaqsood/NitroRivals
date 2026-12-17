@@ -271,6 +271,8 @@ internal static class Scene3D
     /// <summary>Steel bridge with signal lamps; the last one carries the FINISH board.</summary>
     private static void Gantry(double z, double time, string? text)
     {
+        if (z - _camZ < 9.0) return;
+
         Color steel = Color.FromArgb(28, 32, 52);
         foreach (double x in new[] { -Half - 2.2, Half + 2.2 })
             Line(steel, 0.6, At(x, 0, z), At(x * 0.93, 7.4, z));
@@ -281,13 +283,13 @@ internal static class Scene3D
             Line(steel, 0.14, At(x, 6, z), At(x + 0.7, 7.4, z));
             Line(steel, 0.14, At(x + 0.7, 7.4, z), At(x + 1.4, 6, z));
         }
-        foreach (double x in new[] { -5.5, 5.5 })
+        foreach (double x in new[] { -4.4, 4.4 })
         {
-            Poly(Color.Black, At(x - 1, 5, z), At(x + 1, 5, z), At(x + 1, 7.6, z), At(x - 1, 7.6, z));
+            Poly(Color.Black, At(x - 0.75, 5.4, z), At(x + 0.75, 5.4, z), At(x + 0.75, 7.3, z), At(x - 0.75, 7.3, z));
             for (int r = 0; r < 3; r++)
                 for (int k = -1; k <= 1; k++)
                     Disc((int)(time * 2) % 3 == r ? (r == 1 ? Color.Lime : Color.Red) : Color.FromArgb(80, 40, 40),
-                        At(x + k * 0.6, 5.5 + r * 0.8, z - 0.1), 0.24);
+                        At(x + k * 0.45, 5.75 + r * 0.6, z - 0.1), 0.16);
         }
         if (text == null || !Project(At(0, 8.6, z), out var p)) return;
         float h = Math.Max(6f, Px(1.3, z)), w = Math.Max(30f, Px(7, z));
@@ -301,7 +303,6 @@ internal static class Scene3D
 
     private static void Sky(Size size, double progress, double time)
     {
-        // one smooth gradient for the whole background, so no seam at the horizon
         float hf = Math.Clamp((float)(_horizon / size.Height), 0.05f, 0.95f);
         using (var back = new LinearGradientBrush(new PointF(0, 0), new PointF(0, size.Height),
                    Color.FromArgb(38, 40, 160), Color.FromArgb(55, 60, 140)))
@@ -318,7 +319,7 @@ internal static class Scene3D
 
         if (progress < 0.82) return;
         var palette = new[] { Color.Gold, Color.DeepPink, Color.Cyan, Color.Lime, Color.OrangeRed, Color.MediumPurple };
-        for (int i = 0; i < 7; i++)   // fireworks: a rocket climbs, then bursts and the sparks fall
+        for (int i = 0; i < 7; i++)
         {
             double cycle = 3.0, local = time + i * 0.43, t = local % cycle;
             int round = (int)(local / cycle);
@@ -347,7 +348,7 @@ internal static class Scene3D
                 PointF At2(double tt) => new(fx + (float)(Math.Cos(a) * speed * (1 - Math.Exp(-2.4 * tt))),
                     fy + (float)(Math.Sin(a) * speed * (1 - Math.Exp(-2.4 * tt)) + 45 * tt * tt));
                 double fade = Math.Max(0, 1 - tb / life);
-                for (int j = 0; j < 6; j++)   // tapering streak behind the spark head
+                for (int j = 0; j < 6; j++)
                 {
                     double t0 = tb - j * 0.035, t1 = tb - (j + 1) * 0.035;
                     if (t1 < 0) break;
@@ -372,7 +373,7 @@ internal static class Scene3D
         double time = engine.Elapsed, length = track.LengthMeters;
         double progress = player.Distance / length;
 
-        foreach (var d in engine.Drivers)   // cars slide smoothly between lanes
+        foreach (var d in engine.Drivers)
         {
             var s = Lanes.GetOrCreateValue(d);
             s.X = double.IsNaN(s.X) ? LaneX(d.Lane) : s.X + (LaneX(d.Lane) - s.X) * 0.25;
@@ -391,7 +392,7 @@ internal static class Scene3D
 
         const double seg = 4;
         double first = Math.Floor(_camZ / seg) * seg;
-        for (int step = 111; step >= 0; step--)   // pass 1: road, pass 2: objects (far to near)
+        for (int step = 111; step >= 0; step--)
         {
             bool road = step >= 56;
             int i = step % 56;
@@ -407,7 +408,7 @@ internal static class Scene3D
 
             if (road)
             {
-                if (tunnel)   // round blue cave you drive through
+                if (tunnel)
                 {
                     V Arc(int k, double az) => At(10 * Math.Cos((-12 + k * 17) * Math.PI / 180),
                         Math.Max(0, 3 + 10 * Math.Sin((-12 + k * 17) * Math.PI / 180)), az);
@@ -423,12 +424,12 @@ internal static class Scene3D
                 {
                     foreach (int side in new[] { -1, 1 })
                     {
-                        Strip(Color.FromArgb(60, 180, 245), side * Half, side * 9.2, 0, 0);            // blue apron
+                        Strip(Color.FromArgb(60, 180, 245), side * Half, side * 9.2, 0, 0);
                         Strip(odd ? Color.FromArgb(190, 45, 90) : Color.FromArgb(165, 35, 75), side * 9.2, side * 9.8, 0, 1.6);
                         if (part < 0.82 || part > 1.05) continue;
-                        Strip(Color.FromArgb(30, 32, 56), side * 9.8, side * 14, 0, 0);                       // dark floor
-                        Strip(Color.FromArgb(40, odd ? 125 : 140, 225), side * 10.5, side * 11, 1.8, 4.5);   // blue panels
-                        Strip(Color.FromArgb(14, 16, 34), side * 11, side * 14, 4.5, 9.5);                   // dark roof edge
+                        Strip(Color.FromArgb(30, 32, 56), side * 9.8, side * 14, 0, 0);
+                        Strip(Color.FromArgb(40, odd ? 125 : 140, 225), side * 10.5, side * 11, 1.8, 4.5);
+                        Strip(Color.FromArgb(14, 16, 34), side * 11, side * 14, 4.5, 9.5);
                     }
                 }
 
@@ -445,8 +446,8 @@ internal static class Scene3D
             bool In(double z) => z >= z0 && z < z1;
 
             if (!tunnel && (int)(z0 / seg) % 40 == 8) Gantry(z0, time, null);
-            if (In(length)) Gantry(length, time, "Γÿà FINISH Γÿà");
-            for (int k = 0; k < 4; k++)   // 4 fire jets on each side, every one on a short black stand
+            if (In(length)) Gantry(length, time, "🏁 FINISH 🏁");
+            for (int k = 0; k < 4; k++)
             {
                 double jz = length - 95 + k * 22;
                 if (!In(jz)) continue;
@@ -458,7 +459,7 @@ internal static class Scene3D
                 }
             }
             if (!tunnel && part <= 0.82 && (int)(z0 / seg) % 6 == 0)
-                foreach (int side in new[] { -1, 1 })   // flags, with flames near the end
+                foreach (int side in new[] { -1, 1 })
                 {
                     Line(Color.Silver, 0.12, At(side * 10.5, 0, z0), At(side * 10.5, 4.5, z0));
                     Solid(Color.FromArgb(25, 95, 215), side * 10.5, z0, 2.2, 4.5, 0.9, 0.9, 0.1);
@@ -478,7 +479,6 @@ internal static class Scene3D
                 DrawHurdle(h, time);
         }
 
-        // Draw all visible drivers once in back-to-front order so none get clipped by segment boundaries
         foreach (var d in engine.Drivers
             .Where(o => o.Distance >= _camZ - 4.0 && o.Distance <= _camZ + 225.0)
             .OrderByDescending(o => o.Distance))
@@ -491,7 +491,7 @@ internal static class Scene3D
                 [Math.Abs(d.Name.Sum(ch => (int)ch)) % 4];
             Car(paint, x, d.Distance, up);
 
-            if (me || !Project(At(x, 3, d.Distance), out var tag)) continue;   // no label on my car
+            if (me || !Project(At(x, 3, d.Distance), out var tag)) continue;
             int rank = engine.GetPosition(d);
             string label = rank == 1 ? "1st" : rank == 2 ? "2nd" : rank == 3 ? "3rd" : rank + "th";
             float fs = Math.Clamp(Px(0.8, d.Distance), 9f, 26f);

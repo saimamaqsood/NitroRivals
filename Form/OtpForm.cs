@@ -1,3 +1,6 @@
+using System;
+using System.Drawing;
+using System.Windows.Forms;
 using NitroRivals.Exceptions;
 using NitroRivals.Services;
 
@@ -23,39 +26,86 @@ public class OtpForm : Form
         _playerId = playerId;
         _email = email;
 
-        FormUi.Setup(this, "Nitro Rivals - Verify Email", 380, 360);
+        FormUi.Setup(this, "Nitro Rivals - Verify Email", 440, 440);
         BackColor = Theme.Background;
-        ResizeRedraw = true;
+        Theme.AddStripe(this);
 
-        // Heading in two colours
-        var h1 = FormUi.AddLabel(this, "VERIFY", 50, 20, 18f, true);
+        // Two-tone Header: » VERIFY EMAIL «
+        var chevronLeft = FormUi.AddLabel(this, "»", 56, 24, 20f, true);
+        chevronLeft.ForeColor = Theme.Cyan;
+
+        var h1 = FormUi.AddLabel(this, "VERIFY", 82, 24, 20f, true);
         h1.ForeColor = Theme.Cyan;
-        var h2 = FormUi.AddLabel(this, "EMAIL", 50 + h1.PreferredWidth - 6, 20, 18f, true);
+
+        var h2 = FormUi.AddLabel(this, "EMAIL", 82 + h1.PreferredWidth + 4, 24, 20f, true);
         h2.ForeColor = Theme.Orange;
 
-        FormUi.AddLabel(this, "Enter the 6-digit code sent to", 50, 62, 9.5f, muted: true);
-        var lblMail = FormUi.AddLabel(this, email, 50, 82, 9.5f);
-        lblMail.ForeColor = Theme.Lime;
+        var chevronRight = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 24, 20f, true);
+        chevronRight.ForeColor = Theme.Orange;
 
-        _txtOtp = FormUi.AddTextBox(this, 50, 120, 280);
-        _txtOtp.MaxLength = 6;
-        _txtOtp.Font = new Font("Segoe UI Semibold", 18f);
-        _txtOtp.TextAlign = HorizontalAlignment.Center;
-        _txtOtp.BackColor = Theme.Panel;
-        _txtOtp.ForeColor = Theme.Text;
-        // digits only
-        _txtOtp.KeyPress += (s, e) =>
+        // Rounded Card Container
+        var card = FormUi.AddRoundedCard(
+            this,
+            x: 36,
+            y: 74,
+            width: 368,
+            height: 326,
+            radius: 14,
+            fill: Theme.CardSurface,
+            border: Color.FromArgb(45, 0, 212, 255));
+
+        var lblPrompt = new Label
         {
-            if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar)) e.Handled = true;
+            Text = "Enter the 6-digit verification code sent to",
+            ForeColor = Theme.Muted,
+            BackColor = Color.Transparent,
+            Font = new Font("Segoe UI", 9.5f),
+            AutoSize = false,
+            Location = new Point(20, 20),
+            Size = new Size(328, 20),
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        card.Controls.Add(lblPrompt);
+
+        var lblMail = new Label
+        {
+            Text = email,
+            ForeColor = Theme.Lime,
+            BackColor = Color.Transparent,
+            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+            AutoSize = false,
+            Location = new Point(20, 42),
+            Size = new Size(328, 22),
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        card.Controls.Add(lblMail);
+
+        // Rounded 6-Digit OTP Input
+        _txtOtp = FormUi.AddRoundedTextBox(card, 24, 80, 320, height: 54, placeholder: "000000");
+        _txtOtp.MaxLength = 6;
+        _txtOtp.Font = new Font("Segoe UI", 20f, FontStyle.Bold);
+        _txtOtp.TextAlign = HorizontalAlignment.Center;
+        _txtOtp.Location = new Point(12, 9);
+
+        // Digits only
+        _txtOtp.KeyPress += (_, e) =>
+        {
+            if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar))
+                e.Handled = true;
         };
 
-        _btnVerify = FormUi.AddButton(this, "VERIFY", 50, 175, 280);
-        _btnResend = FormUi.AddButton(this, "Resend code", 50, 225, 135, primary: false);
-        var btnLater = FormUi.AddButton(this, "Later", 195, 225, 135, primary: false);
+        // Primary & Secondary Buttons
+        _btnVerify = FormUi.AddButton(card, "VERIFY    [ENTER]", 24, 152, 320, height: 44);
+        Theme.StyleButton(_btnVerify, Theme.Cyan, Theme.Background, Theme.CyanHover);
+        _btnVerify.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
 
-        Theme.StyleButton(_btnVerify, Theme.Cyan,   Theme.Background, Theme.CyanHover);
-        Theme.StyleButton(_btnResend, Theme.Purple, Theme.Text,       Theme.PurpleHover);
-        Theme.StyleButton(btnLater,   Theme.Orange, Theme.Background, Theme.OrangeHover);
+        _btnResend = FormUi.AddButton(card, "Resend code", 24, 210, 154, height: 40, primary: false);
+        Theme.StyleButton(_btnResend, Theme.Purple, Theme.Text, Theme.PurpleHover);
+        _btnResend.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+
+        var btnLater = FormUi.AddButton(card, "Later  [ESC]", 190, 210, 154, height: 40, primary: false);
+        Theme.StyleButton(btnLater, Theme.Panel, Theme.Text, Theme.OrangeHover);
+        btnLater.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
 
         // Status message (pink = error, lime = success)
         _lblStatus = new Label
@@ -65,34 +115,23 @@ public class OtpForm : Form
             BackColor = Color.Transparent,
             Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
             AutoSize = false,
-            Location = new Point(50, 275),
-            Size = new Size(280, 40),
+            Location = new Point(24, 264),
+            Size = new Size(320, 44),
             TextAlign = ContentAlignment.TopCenter
         };
-        Controls.Add(_lblStatus);
+        card.Controls.Add(_lblStatus);
 
         AcceptButton = _btnVerify;
+        CancelButton = btnLater;
+
         _btnVerify.Click += OnVerify;
         _btnResend.Click += OnResend;
-        btnLater.Click += (s, e) => Close();
+        btnLater.Click += (_, _) => Close();
 
         _timer.Tick += OnTimerTick;
-        FormClosed += (s, e) => _timer.Dispose();
+        FormClosed += (_, _) => _timer.Dispose();
 
         StartCooldown(); // code was just sent, so resend waits 30s
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        Color[] c = { Theme.Cyan, Theme.Purple, Theme.Lime, Theme.Orange, Theme.Pink };
-        int w = ClientSize.Width / c.Length;
-        for (int i = 0; i < c.Length; i++)
-        {
-            using var b = new SolidBrush(c[i]);
-            int width = i == c.Length - 1 ? ClientSize.Width - i * w : w;
-            e.Graphics.FillRectangle(b, i * w, 0, width, 5);
-        }
     }
 
     private void OnVerify(object? sender, EventArgs e)
@@ -101,9 +140,11 @@ public class OtpForm : Form
         try
         {
             _auth.VerifyOtp(_playerId, _email, _txtOtp.Text.Trim());
-            ThemedDialog.Show(this, "WELCOME TO THE GRID!",
-    "Account verified. Engine's warm!\n+500 coins in your pocket and a starter car in your garage.\nGo make your rivals cry a little. You can log in now.",
-    Theme.Lime);
+            ThemedDialog.Show(
+                this,
+                "WELCOME TO THE GRID!",
+                "Account verified. Engine's warm!\n+500 coins in your pocket and a starter car in your garage.\nGo make your rivals cry a little. You can log in now.",
+                Theme.Lime);
             DialogResult = DialogResult.OK;
             Close();
         }
@@ -157,6 +198,7 @@ public class OtpForm : Form
     {
         _btnResend.Enabled = active;
         _btnResend.BackColor = active ? Theme.Purple : Theme.Panel;
+        _btnResend.ForeColor = active ? Theme.Text : Theme.Muted;
     }
 
     private void StartCooldown()

@@ -1,4 +1,7 @@
+using System;
 using System.Data;
+using System.Drawing;
+using System.Windows.Forms;
 using NitroRivals.Models;
 using NitroRivals.Repositories;
 using NitroRivals.Services;
@@ -9,21 +12,90 @@ public class LevelsForm : Form
 {
     private readonly RaceRepository _repo = new();
     private readonly DataGridView _grid;
+    private readonly Label _lblCoins;
 
     public LevelsForm()
     {
-        FormUi.Setup(this, "Nitro Rivals - Levels", 900, 520);
+        FormUi.Setup(this, "Nitro Rivals - Levels", 940, 570);
+        BackColor = Theme.Background;
+        Theme.AddStripe(this);
 
-        FormUi.AddLabel(this, "CAREER LEVELS", 20, 15, 20f, true);
-        FormUi.AddLabel(this, "Finish in the top 3 to unlock the next level.", 22, 52, 9.5f, muted: true);
+        // Two-tone Header: » CAREER LEVELS «
+        var chevL = FormUi.AddLabel(this, "»", 28, 20, 20f, true);
+        chevL.ForeColor = Theme.Cyan;
 
-        _grid = FormUi.AddGrid(this, 20, 85, 860, 320);
-        var btnRace = FormUi.AddButton(this, "Race selected level", 20, 425, 200);
-        var btnClose = FormUi.AddButton(this, "Back", 235, 425, 150, primary: false);
+        var h1 = FormUi.AddLabel(this, "CAREER", 54, 20, 20f, true);
+        h1.ForeColor = Theme.Cyan;
 
-        btnRace.Click += (s, e) => RaceSelected();
-        _grid.CellDoubleClick += (s, e) => RaceSelected();
-        btnClose.Click += (s, e) => Close();
+        var h2 = FormUi.AddLabel(this, "LEVELS", 54 + h1.PreferredWidth + 4, 20, 20f, true);
+        h2.ForeColor = Theme.Orange;
+
+        var chevR = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 20, 20f, true);
+        chevR.ForeColor = Theme.Orange;
+
+        var sub = FormUi.AddLabel(this, "Finish in the top 3 to unlock the next level.", 30, 58, 9.5f, muted: true);
+        sub.Font = new Font(sub.Font, FontStyle.Italic);
+
+        // Driver Coin Pill
+        var coinCard = FormUi.AddRoundedCard(
+            this,
+            x: 726,
+            y: 22,
+            width: 186,
+            height: 44,
+            radius: 11,
+            fill: Theme.CardSurface,
+            border: Color.FromArgb(95, 163, 255, 18));
+
+        _lblCoins = new Label
+        {
+            Text = $"🪙 Coins: {Session.Coins:N0}",
+            ForeColor = Theme.Lime,
+            BackColor = Color.Transparent,
+            Font = new Font("Segoe UI", 11f, FontStyle.Bold),
+            AutoSize = false,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        coinCard.Controls.Add(_lblCoins);
+
+        // Grid Container Card
+        var gridCard = FormUi.AddRoundedCard(
+            this,
+            x: 28,
+            y: 86,
+            width: 884,
+            height: 356,
+            radius: 14,
+            fill: Theme.CardSurface,
+            border: Color.FromArgb(45, 0, 212, 255));
+
+        _grid = FormUi.AddGrid(gridCard, 16, 16, 852, 324);
+
+        // Action Buttons
+        var btnRace = FormUi.AddButton(this, "RACE SELECTED LEVEL    [ENTER]", 28, 460, 260, height: 44);
+        Theme.StyleButton(btnRace, Theme.Cyan, Theme.Background, Theme.CyanHover);
+        btnRace.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+
+        var btnClose = FormUi.AddButton(this, "BACK    [ESC]", 302, 460, 160, height: 44, primary: false);
+        Theme.StyleButton(btnClose, Theme.Panel, Theme.Text, Theme.PurpleHover);
+        btnClose.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+
+        var lblHint = FormUi.AddLabel(
+            this,
+            "Tip: Double-click an unlocked level row to launch.",
+            482,
+            472,
+            9.5f,
+            muted: true);
+        lblHint.Font = new Font(lblHint.Font, FontStyle.Italic);
+
+        AcceptButton = btnRace;
+        CancelButton = btnClose;
+
+        btnRace.Click += (_, _) => RaceSelected();
+        _grid.CellDoubleClick += (_, _) => RaceSelected();
+        btnClose.Click += (_, _) => Close();
 
         LoadData();
     }
@@ -44,6 +116,9 @@ public class LevelsForm : Form
             FormUi.Header(_grid, "IsUnlocked", "Unlocked");
             FormUi.Header(_grid, "BestPosition", "Best pos.");
             FormUi.Header(_grid, "BestTimeSec", "Best time (s)");
+
+            Session.Coins = new GarageRepository().GetCoins(Session.Id);
+            _lblCoins.Text = $"🪙 Coins: {Session.Coins:N0}";
         }
         catch (Exception ex)
         {

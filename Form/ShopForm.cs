@@ -1,4 +1,7 @@
+using System;
 using System.Data;
+using System.Drawing;
+using System.Windows.Forms;
 using NitroRivals.Repositories;
 using NitroRivals.Services;
 
@@ -12,17 +15,82 @@ public class ShopForm : Form
 
     public ShopForm()
     {
-        FormUi.Setup(this, "Nitro Rivals - Shop", 900, 520);
+        FormUi.Setup(this, "Nitro Rivals - Shop", 940, 560);
+        BackColor = Theme.Background;
+        Theme.AddStripe(this);
 
-        FormUi.AddLabel(this, "CAR SHOP", 20, 15, 20f, true);
-        _lblCoins = FormUi.AddLabel(this, "Coins: 0", 720, 24, 13f, true);
+        // Two-tone Header: » CAR SHOP «
+        var chevL = FormUi.AddLabel(this, "»", 28, 20, 20f, true);
+        chevL.ForeColor = Theme.Cyan;
 
-        _grid = FormUi.AddGrid(this, 20, 70, 860, 330);
-        var btnBuy = FormUi.AddButton(this, "Buy selected car", 20, 420, 200);
-        var btnClose = FormUi.AddButton(this, "Back", 235, 420, 150, primary: false);
+        var h1 = FormUi.AddLabel(this, "CAR", 54, 20, 20f, true);
+        h1.ForeColor = Theme.Cyan;
 
-        btnBuy.Click += (s, e) => Buy();
-        btnClose.Click += (s, e) => Close();
+        var h2 = FormUi.AddLabel(this, "SHOP", 54 + h1.PreferredWidth + 4, 20, 20f, true);
+        h2.ForeColor = Theme.Orange;
+
+        var chevR = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 20, 20f, true);
+        chevR.ForeColor = Theme.Orange;
+
+        // Coin Balance Card
+        var coinCard = FormUi.AddRoundedCard(
+            this,
+            x: 726,
+            y: 16,
+            width: 186,
+            height: 44,
+            radius: 11,
+            fill: Theme.CardSurface,
+            border: Color.FromArgb(95, 163, 255, 18));
+
+        _lblCoins = new Label
+        {
+            Text = "🪙 Coins: 0",
+            ForeColor = Theme.Lime,
+            BackColor = Color.Transparent,
+            Font = new Font("Segoe UI", 11f, FontStyle.Bold),
+            AutoSize = false,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        coinCard.Controls.Add(_lblCoins);
+
+        // Grid Container Card
+        var gridCard = FormUi.AddRoundedCard(
+            this,
+            x: 28,
+            y: 74,
+            width: 884,
+            height: 364,
+            radius: 14,
+            fill: Theme.CardSurface,
+            border: Color.FromArgb(45, 0, 212, 255));
+
+        _grid = FormUi.AddGrid(gridCard, 16, 16, 852, 332);
+
+        // Action Buttons
+        var btnBuy = FormUi.AddButton(this, "BUY SELECTED CAR    [ENTER]", 28, 456, 240, height: 44);
+        Theme.StyleButton(btnBuy, Theme.Cyan, Theme.Background, Theme.CyanHover);
+        btnBuy.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+
+        var btnClose = FormUi.AddButton(this, "BACK    [ESC]", 282, 456, 160, height: 44, primary: false);
+        Theme.StyleButton(btnClose, Theme.Panel, Theme.Text, Theme.PurpleHover);
+        btnClose.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+
+        var lblHint = FormUi.AddLabel(
+            this,
+            "Select a car from the roster and press Enter or click Buy.",
+            462,
+            468,
+            9.5f,
+            muted: true);
+        lblHint.Font = new Font(lblHint.Font, FontStyle.Italic);
+
+        AcceptButton = btnBuy;
+        CancelButton = btnClose;
+
+        btnBuy.Click += (_, _) => Buy();
+        btnClose.Click += (_, _) => Close();
 
         LoadData();
     }
@@ -40,7 +108,7 @@ public class ShopForm : Form
             FormUi.Header(_grid, "BaseNitro", "Nitro");
 
             Session.Coins = _repo.GetCoins(Session.Id);
-            _lblCoins.Text = $"Coins: {Session.Coins}";
+            _lblCoins.Text = $"🪙 Coins: {Session.Coins:N0}";
         }
         catch (Exception ex)
         {

@@ -1,3 +1,6 @@
+using System;
+using System.Drawing;
+using System.Windows.Forms;
 using NitroRivals.Exceptions;
 using NitroRivals.Services;
 
@@ -19,58 +22,89 @@ public class SignUpForm : Form
 
     public SignUpForm()
     {
-        FormUi.Setup(this, "Nitro Rivals - Sign Up", 380, 520);
+        FormUi.Setup(this, "Nitro Rivals - Sign Up", 440, 610);
         BackColor = Theme.Background;
         Theme.AddStripe(this);
 
-        // Title in two colours
-        var h1 = FormUi.AddLabel(this, "CREATE", 50, 20, 18f, true);
+        // Two-tone Header: » CREATE ACCOUNT «
+        var chevronLeft = FormUi.AddLabel(this, "»", 48, 24, 20f, true);
+        chevronLeft.ForeColor = Theme.Cyan;
+
+        var h1 = FormUi.AddLabel(this, "CREATE", 74, 24, 20f, true);
         h1.ForeColor = Theme.Cyan;
-        var h2 = FormUi.AddLabel(this, "ACCOUNT", 50 + h1.PreferredWidth + 2, 20, 18f, true);
+
+        var h2 = FormUi.AddLabel(this, "ACCOUNT", 74 + h1.PreferredWidth + 4, 24, 20f, true);
         h2.ForeColor = Theme.Orange;
-        FormUi.AddLabel(this, "Internet is needed only for this step.", 50, 58, 9f, muted: true);
 
-        FormUi.AddLabel(this, "Username", 50, 95);
-        _txtUser = FormUi.AddTextBox(this, 50, 120);
+        var chevronRight = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 24, 20f, true);
+        chevronRight.ForeColor = Theme.Orange;
 
-        FormUi.AddLabel(this, "Email", 50, 160);
-        _txtEmail = FormUi.AddTextBox(this, 50, 185);
+        var subtitle = FormUi.AddLabel(this, "Internet is needed only for this step.", 104, 64, 9.5f, muted: true);
+        subtitle.Font = new Font(subtitle.Font, FontStyle.Italic);
 
-        FormUi.AddLabel(this, "Password (min 6 characters)", 50, 225);
-        _txtPass = FormUi.AddTextBox(this, 50, 250, password: true);
-        _txtPass.Width = 240;
+        // Rounded Card Container
+        var card = FormUi.AddRoundedCard(
+            this,
+            x: 36,
+            y: 96,
+            width: 368,
+            height: 478,
+            radius: 14,
+            fill: Theme.CardSurface,
+            border: Color.FromArgb(45, 0, 212, 255));
 
-        var togglePass = CreateEyeButton(296, 249);
-        togglePass.Click += (s, e) =>
+        // Username
+        var lblUser = FormUi.AddLabel(card, "👤  Username", 24, 20, 10f, bold: true);
+        lblUser.ForeColor = Theme.Text;
+        _txtUser = FormUi.AddRoundedTextBox(card, 24, 46, 320, height: 38, placeholder: "Choose a driver username");
+
+        // Email
+        var lblEmail = FormUi.AddLabel(card, "✉  Email", 24, 98, 10f, bold: true);
+        lblEmail.ForeColor = Theme.Text;
+        _txtEmail = FormUi.AddRoundedTextBox(card, 24, 124, 320, height: 38, placeholder: "you@example.com");
+
+        // Password
+        var lblPass = FormUi.AddLabel(card, "🔒  Password (min 6 characters)", 24, 176, 10f, bold: true);
+        lblPass.ForeColor = Theme.Text;
+        _txtPass = FormUi.AddRoundedTextBox(card, 24, 202, 270, height: 38, password: true, placeholder: "••••••••");
+        _txtPass.PasswordChar = '●';
+
+        _btnTogglePass = CreateEyeButton(302, 202);
+        _btnTogglePass.Click += (_, _) =>
         {
             _showPass = !_showPass;
-            ApplyPasswordVisibility(_txtPass, togglePass, _showPass);
+            ApplyPasswordVisibility(_txtPass, _btnTogglePass, _showPass);
         };
-        _btnTogglePass = togglePass;
-        Controls.Add(_btnTogglePass);
+        card.Controls.Add(_btnTogglePass);
 
-        FormUi.AddLabel(this, "Confirm password", 50, 290);
-        _txtConfirm = FormUi.AddTextBox(this, 50, 315, password: true);
-        _txtConfirm.Width = 240;
+        // Confirm Password
+        var lblConfirm = FormUi.AddLabel(card, "🔒  Confirm Password", 24, 254, 10f, bold: true);
+        lblConfirm.ForeColor = Theme.Text;
+        _txtConfirm = FormUi.AddRoundedTextBox(card, 24, 280, 270, height: 38, password: true, placeholder: "••••••••");
+        _txtConfirm.PasswordChar = '●';
 
-        var toggleConfirm = CreateEyeButton(296, 314);
-        toggleConfirm.Click += (s, e) =>
+        _btnToggleConfirm = CreateEyeButton(302, 280);
+        _btnToggleConfirm.Click += (_, _) =>
         {
             _showConfirm = !_showConfirm;
-            ApplyPasswordVisibility(_txtConfirm, toggleConfirm, _showConfirm);
+            ApplyPasswordVisibility(_txtConfirm, _btnToggleConfirm, _showConfirm);
         };
-        _btnToggleConfirm = toggleConfirm;
-        Controls.Add(_btnToggleConfirm);
+        card.Controls.Add(_btnToggleConfirm);
 
-        _btnSignUp = FormUi.AddButton(this, "SIGN UP", 50, 375, 280);
-        var btnBack = FormUi.AddButton(this, "Back to login", 50, 425, 280, primary: false);
+        // Primary & Secondary Buttons
+        _btnSignUp = FormUi.AddButton(card, "SIGN UP    [ENTER]", 24, 344, 320, height: 44);
+        Theme.StyleButton(_btnSignUp, Theme.Cyan, Theme.Background, Theme.CyanHover);
+        _btnSignUp.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
 
-        Theme.StyleButton(_btnSignUp, Theme.Cyan,   Theme.Background, Theme.CyanHover);
-        Theme.StyleButton(btnBack,    Theme.Purple, Theme.Text,       Theme.PurpleHover);
+        var btnBack = FormUi.AddButton(card, "BACK TO LOGIN    [ESC]", 24, 402, 320, height: 40, primary: false);
+        Theme.StyleButton(btnBack, Theme.Panel, Theme.Text, Theme.PurpleHover);
+        btnBack.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
 
         AcceptButton = _btnSignUp;
+        CancelButton = btnBack;
+
         _btnSignUp.Click += OnSignUp;
-        btnBack.Click += (s, e) => Close();
+        btnBack.Click += (_, _) => Close();
     }
 
     private static Button CreateEyeButton(int x, int y)
@@ -79,14 +113,17 @@ public class SignUpForm : Form
         {
             Text = "👁",
             Location = new Point(x, y),
-            Size = new Size(34, 24),
+            Size = new Size(42, 38),
             FlatStyle = FlatStyle.Flat,
             BackColor = Theme.Panel,
             ForeColor = Theme.Muted,
+            Font = new Font("Segoe UI Emoji", 10.5f),
             TabStop = false,
             Cursor = Cursors.Hand
         };
-        btn.FlatAppearance.BorderColor = Theme.Purple;
+        btn.FlatAppearance.BorderSize = 1;
+        btn.FlatAppearance.BorderColor = Theme.FieldBorder;
+        Theme.Round(btn, 8);
         return btn;
     }
 
@@ -94,7 +131,8 @@ public class SignUpForm : Form
     {
         box.UseSystemPasswordChar = !visible;
         box.PasswordChar = visible ? '\0' : '●';
-        btn.ForeColor = visible ? Theme.Lime : Theme.Muted;
+        btn.ForeColor = visible ? Theme.Cyan : Theme.Muted;
+        btn.FlatAppearance.BorderColor = visible ? Theme.Cyan : Theme.FieldBorder;
     }
 
     private void OnSignUp(object? sender, EventArgs e)
@@ -110,9 +148,9 @@ public class SignUpForm : Form
             otpForm.ShowDialog(this);
             Close();   // back to LoginForm either way
         }
-        catch (ArgumentException ex)            { FormUi.Error(ex.Message); }
-        catch (DuplicateAccountException ex)    { FormUi.Error(ex.Message); }
-        catch (Exception ex)                    { FormUi.Error("Sign up failed: " + ex.Message); }
+        catch (ArgumentException ex)         { FormUi.Error(ex.Message); }
+        catch (DuplicateAccountException ex) { FormUi.Error(ex.Message); }
+        catch (Exception ex)                 { FormUi.Error("Sign up failed: " + ex.Message); }
         finally
         {
             Cursor = Cursors.Default;

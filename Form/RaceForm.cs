@@ -264,11 +264,121 @@ public class RaceForm : Form
     private void HandleCrash()
     {
         if (_saved) return;
+
         _saved = true;
         _timer.Stop();
         SoundService.PlayHit();
-        FormUi.Info($"GAME OVER\n\nYour car crashed into another racer.\nCoins collected in race: {_engine.CoinsCollected}");
+
+        bool hitHurdles = _request.Mode == RaceModes.TimeTrial &&
+                          _engine.Player.HurdlesHit >= RaceEngine.MaxLives;
+
+        string reason = hitHurdles
+            ? "You hit 3 hurdles and used all 3 lives."
+            : "Your car crashed into another racer.";
+
+        string jokeLine = hitHurdles
+            ? "(Hurdles: 3 — Brakes: 0. Classic! 😂)"
+            : "(Paint isn't armor—brakes are a thing! 😂)";
+
+        ShowCrashDialog(reason, jokeLine, _engine.CoinsCollected);
         Close();
+    }
+
+    private void ShowCrashDialog(string reason, string jokeLine, int coinsCollected)
+    {
+        using var dlg = new Form();
+        FormUi.Setup(dlg, "Nitro Rivals", 480, 232);
+        dlg.BackColor = Theme.Background;
+        dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+        dlg.MaximizeBox = false;
+        dlg.MinimizeBox = false;
+        Theme.AddStripe(dlg);
+
+        var card = FormUi.AddRoundedCard(
+            dlg,
+            x: 18,
+            y: 14,
+            width: 444,
+            height: 142,
+            radius: 14,
+            fill: Theme.CardSurface,
+            border: Theme.Pink);
+
+        var lblTitle = new Label
+        {
+            Text = "💥 BONK! GAME OVER 💥",
+            ForeColor = Theme.Pink,
+            BackColor = Color.Transparent,
+            Font = new Font("Segoe UI", 14f, FontStyle.Bold),
+            Location = new Point(16, 12),
+            Size = new Size(412, 30),
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        card.Controls.Add(lblTitle);
+
+        var lblReason = new Label
+        {
+            Text = $"{reason}  🚗💨💥",
+            ForeColor = Theme.Orange,
+            BackColor = Color.Transparent,
+            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+            Location = new Point(16, 46),
+            Size = new Size(412, 22),
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        card.Controls.Add(lblReason);
+
+        var lblJoke = new Label
+        {
+            Text = jokeLine,
+            ForeColor = Theme.Cyan,
+            BackColor = Color.Transparent,
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold | FontStyle.Italic),
+            Location = new Point(16, 70),
+            Size = new Size(412, 22),
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        card.Controls.Add(lblJoke);
+
+        var coinsPanel = new Panel
+        {
+            Location = new Point(16, 100),
+            Size = new Size(412, 30),
+            BackColor = Color.Transparent
+        };
+
+        var lblCoinsText = new Label
+        {
+            Text = "🪙 Coins collected in race:",
+            ForeColor = Color.FromArgb(216, 180, 254),
+            BackColor = Color.Transparent,
+            Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
+            AutoSize = true,
+            Location = new Point(66, 4)
+        };
+
+        var lblCoinsValue = new Label
+        {
+            Text = $" {coinsCollected} 💰",
+            ForeColor = Theme.Lime,
+            BackColor = Color.Transparent,
+            Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+            AutoSize = true,
+            Location = new Point(lblCoinsText.Left + lblCoinsText.PreferredWidth, 2)
+        };
+
+        coinsPanel.Controls.Add(lblCoinsText);
+        coinsPanel.Controls.Add(lblCoinsValue);
+        card.Controls.Add(coinsPanel);
+
+        var btnOk = FormUi.AddButton(dlg, "OK    [ENTER]", 140, 170, 200, height: 38);
+        Theme.StyleButton(btnOk, Theme.Pink, Theme.Text, Color.FromArgb(255, 115, 140));
+        btnOk.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+        btnOk.Click += (_, _) => dlg.Close();
+        dlg.AcceptButton = btnOk;
+        dlg.CancelButton = btnOk;
+
+        dlg.ShowDialog(this);
     }
 
     private static string Ordinal(int n) => n switch
@@ -399,14 +509,14 @@ public class RaceForm : Form
         g.DrawString("Left / Right   Change Lane\nUp / Down      Speed / Brake\nSpace          Nitro Boost\nF11            Full / Small\nP / Esc        Pause Race",
             HudSmall, mutedBrush, new RectangleF(left, controlsY, barW, 92f));
     }
-  
-internal sealed class RaceCanvas : Panel
-{
-    public RaceCanvas()
+
+    internal sealed class RaceCanvas : Panel
     {
-        DoubleBuffered = true;
-        ResizeRedraw = true;
-        BackColor = Color.Black;
+        public RaceCanvas()
+        {
+            DoubleBuffered = true;
+            ResizeRedraw = true;
+            BackColor = Color.Black;
+        }
     }
-}
 }

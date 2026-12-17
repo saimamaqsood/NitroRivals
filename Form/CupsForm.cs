@@ -1,4 +1,7 @@
+using System;
 using System.Data;
+using System.Drawing;
+using System.Windows.Forms;
 using NitroRivals.Models;
 using NitroRivals.Repositories;
 using NitroRivals.Services;
@@ -14,21 +17,97 @@ public class CupsForm : Form
 
     public CupsForm()
     {
-        FormUi.Setup(this, "Nitro Rivals - Championship Cups", 900, 540);
+        FormUi.Setup(this, "Nitro Rivals - Championship Cups", 940, 585);
+        BackColor = Theme.Background;
+        Theme.AddStripe(this);
 
-        FormUi.AddLabel(this, "CHAMPIONSHIP CUPS", 20, 15, 20f, true);
-        FormUi.AddLabel(this, "Pay the entry fee, race every round, win prize coins. Higher tiers unlock after a podium.",
-            22, 52, 9.5f, muted: true);
-        _lblCoins = FormUi.AddLabel(this, "Coins: 0", 720, 24, 13f, true);
+        // Two-tone Header: » CHAMPIONSHIP CUPS «
+        var chevL = FormUi.AddLabel(this, "»", 28, 20, 20f, true);
+        chevL.ForeColor = Theme.Cyan;
 
-        _grid = FormUi.AddGrid(this, 20, 85, 860, 330);
-        var btnEnter = FormUi.AddButton(this, "Enter cup", 20, 435, 170);
-        var btnRace = FormUi.AddButton(this, "Race next round", 205, 435, 200);
-        var btnClose = FormUi.AddButton(this, "Back", 420, 435, 150, primary: false);
+        var h1 = FormUi.AddLabel(this, "CHAMPIONSHIP", 54, 20, 20f, true);
+        h1.ForeColor = Theme.Cyan;
 
-        btnEnter.Click += (s, e) => EnterSelected();
-        btnRace.Click += (s, e) => RaceNextRound();
-        btnClose.Click += (s, e) => Close();
+        var h2 = FormUi.AddLabel(this, "CUPS", 54 + h1.PreferredWidth + 4, 20, 20f, true);
+        h2.ForeColor = Theme.Orange;
+
+        var chevR = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 20, 20f, true);
+        chevR.ForeColor = Theme.Orange;
+
+        var sub = FormUi.AddLabel(
+            this,
+            "Pay the entry fee, race every round, win prize coins. Higher tiers unlock after a podium.",
+            30,
+            58,
+            9.5f,
+            muted: true);
+        sub.Font = new Font(sub.Font, FontStyle.Italic);
+
+        // Coin Balance Card
+        var coinCard = FormUi.AddRoundedCard(
+            this,
+            x: 726,
+            y: 22,
+            width: 186,
+            height: 44,
+            radius: 11,
+            fill: Theme.CardSurface,
+            border: Color.FromArgb(95, 163, 255, 18));
+
+        _lblCoins = new Label
+        {
+            Text = "🪙 Coins: 0",
+            ForeColor = Theme.Lime,
+            BackColor = Color.Transparent,
+            Font = new Font("Segoe UI", 11f, FontStyle.Bold),
+            AutoSize = false,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        coinCard.Controls.Add(_lblCoins);
+
+        // Grid Container Card
+        var gridCard = FormUi.AddRoundedCard(
+            this,
+            x: 28,
+            y: 86,
+            width: 884,
+            height: 356,
+            radius: 14,
+            fill: Theme.CardSurface,
+            border: Color.FromArgb(45, 0, 212, 255));
+
+        _grid = FormUi.AddGrid(gridCard, 16, 16, 852, 324);
+
+        // Action Buttons
+        var btnEnter = FormUi.AddButton(this, "ENTER CUP", 28, 460, 175, height: 44);
+        Theme.StyleButton(btnEnter, Theme.Cyan, Theme.Background, Theme.CyanHover);
+        btnEnter.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+
+        var btnRace = FormUi.AddButton(this, "RACE NEXT ROUND    [ENTER]", 217, 460, 245, height: 44);
+        Theme.StyleButton(btnRace, Theme.Lime, Theme.Background, ControlPaint.Light(Theme.Lime));
+        btnRace.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+
+        var btnClose = FormUi.AddButton(this, "BACK    [ESC]", 476, 460, 160, height: 44, primary: false);
+        Theme.StyleButton(btnClose, Theme.Panel, Theme.Text, Theme.PurpleHover);
+        btnClose.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+
+        var lblHint = FormUi.AddLabel(
+            this,
+            "Double-click an entered cup to race its next round.",
+            650,
+            472,
+            9f,
+            muted: true);
+        lblHint.Font = new Font(lblHint.Font, FontStyle.Italic);
+
+        AcceptButton = btnRace;
+        CancelButton = btnClose;
+
+        btnEnter.Click += (_, _) => EnterSelected();
+        btnRace.Click += (_, _) => RaceNextRound();
+        _grid.CellDoubleClick += (_, _) => RaceNextRound();
+        btnClose.Click += (_, _) => Close();
 
         LoadData();
     }
@@ -48,7 +127,7 @@ public class CupsForm : Form
             FormUi.Header(_grid, "TotalPoints", "Points");
 
             Session.Coins = _garage.GetCoins(Session.Id);
-            _lblCoins.Text = $"Coins: {Session.Coins}";
+            _lblCoins.Text = $"🪙 Coins: {Session.Coins:N0}";
         }
         catch (Exception ex)
         {

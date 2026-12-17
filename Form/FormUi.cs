@@ -1,7 +1,8 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
+using System.Reflection;
 using System.Windows.Forms;
 
 namespace NitroRivals.Forms;
@@ -11,6 +12,8 @@ public static class FormUi
 {
     public static readonly Color Bg = Theme.Background;
     public static readonly Color Field = Theme.Panel;
+    public static readonly Color CardSurface = Color.FromArgb(17, 28, 45);
+    public static readonly Color CardBorder = Color.FromArgb(30, 50, 74);
     public static readonly Color Border = Color.FromArgb(45, 62, 95);
     public static readonly Color Accent = Theme.Cyan;
     public static readonly Color AccentHover = Theme.CyanHover;
@@ -31,10 +34,19 @@ public static class FormUi
         f.ForeColor = Color.FromArgb(248, 250, 252);
         f.Font = new Font("Segoe UI", 10f, FontStyle.Regular);
 
+        EnableDoubleBuffer(f);
+
         if (startMaximized)
             f.WindowState = FormWindowState.Maximized;
 
         AttachFullScreenToggle(f, width, height);
+    }
+
+    public static void EnableDoubleBuffer(Control control)
+    {
+        typeof(Control).GetProperty("DoubleBuffered",
+            BindingFlags.NonPublic | BindingFlags.Instance)?
+            .SetValue(control, true, null);
     }
 
     public static void CenterControlsOnResize(Form form, int designWidth, int designHeight)
@@ -90,6 +102,49 @@ public static class FormUi
         };
     }
 
+    public static GraphicsPath CreateRoundedPath(Rectangle rect, int radius)
+    {
+        int d = Math.Max(1, radius * 2);
+        var path = new GraphicsPath();
+        path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+        path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+        path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+        path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    public static void DrawRoundedBox(Graphics g, Rectangle bounds, int radius,
+        Color fill, Color border, float borderWidth = 1.2f)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var rect = new Rectangle(bounds.X, bounds.Y,
+            Math.Max(1, bounds.Width - 1), Math.Max(1, bounds.Height - 1));
+        using var path = CreateRoundedPath(rect, radius);
+        using var brush = new SolidBrush(fill);
+        using var pen = new Pen(border, borderWidth);
+        g.FillPath(brush, path);
+        g.DrawPath(pen, path);
+    }
+
+    public static Panel AddRoundedCard(Control parent, int x, int y, int width, int height,
+        int radius = 12, Color? fill = null, Color? border = null)
+    {
+        Color cardFill = fill ?? CardSurface;
+        Color cardBorder = border ?? CardBorder;
+
+        var card = new Panel
+        {
+            Location = new Point(x, y),
+            Size = new Size(width, height),
+            BackColor = Color.Transparent
+        };
+        EnableDoubleBuffer(card);
+        card.Paint += (_, e) => DrawRoundedBox(e.Graphics, card.ClientRectangle, radius, cardFill, cardBorder);
+        parent.Controls.Add(card);
+        return card;
+    }
+
     public static Label AddLabel(Control parent, string text, int x, int y,
         float size = 10f, bool bold = false, bool muted = false)
     {
@@ -120,6 +175,46 @@ public static class FormUi
         return t;
     }
 
+    public static TextBox AddRoundedTextBox(Control parent, int x, int y, int width,
+        int height = 38, bool password = false, string? placeholder = null)
+    {
+        bool focused = false;
+        var wrapper = new Panel
+        {
+            Location = new Point(x, y),
+            Size = new Size(width, height),
+            BackColor = Color.Transparent,
+            Cursor = Cursors.IBeam
+        };
+        EnableDoubleBuffer(wrapper);
+
+        wrapper.Paint += (_, e) =>
+        {
+            Color borderColor = focused ? Accent : Border;
+            DrawRoundedBox(e.Graphics, wrapper.ClientRectangle, 8, Field, borderColor);
+        };
+
+        var box = new TextBox
+        {
+            BorderStyle = BorderStyle.None,
+            BackColor = Field,
+            ForeColor = Color.FromArgb(248, 250, 252),
+            Location = new Point(12, Math.Max(4, (height - 20) / 2)),
+            Width = Math.Max(40, width - 24),
+            UseSystemPasswordChar = password
+        };
+        if (!string.IsNullOrEmpty(placeholder))
+            box.PlaceholderText = placeholder;
+
+        box.Enter += (_, _) => { focused = true; wrapper.Invalidate(); };
+        box.Leave += (_, _) => { focused = false; wrapper.Invalidate(); };
+        wrapper.Click += (_, _) => box.Focus();
+
+        wrapper.Controls.Add(box);
+        parent.Controls.Add(wrapper);
+        return box;
+    }
+
     public static NumericUpDown AddNumeric(Control parent, int x, int y, int width,
         int min, int max, int value)
     {
@@ -138,7 +233,7 @@ public static class FormUi
         return n;
     }
 
-    public static ComboBox AddCombo(Control parent, int x, int y, int width)
+    public static ComboBox AddCombo(Control parent, int x, int y, int width, bool customDraw = true)
     {
         var c = new ComboBox
         {
@@ -149,6 +244,47 @@ public static class FormUi
             ForeColor = Color.FromArgb(248, 250, 252),
             FlatStyle = FlatStyle.Flat
         };
+
+        if (customDraw)
+        {
+            c.DrawMode = DrawMode.OwnerDrawFixed;
+            c.ItemHeight = 30;
+            c.DrawItem += (_, e) =>
+            {
+                if (e.Index < 0) return;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+
+                bool selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+                Color bg = selected ? Color.FromArgb(26, 48, 76) : Field;
+
+                using (var brush = new SolidBrush(bg))
+                    e.Graphics.FillRectangle(brush, e.Bounds);
+
+                using (var pen = new Pen(Accent, 1f))
+                    e.Graphics.DrawRectangle(pen, e.Bounds.X, e.Bounds.Y,
+                        e.Bounds.Width - 1, e.Bounds.Height - 1);
+
+                string text = c.GetItemText(c.Items[e.Index]);
+                TextRenderer.DrawText(
+                    e.Graphics,
+                    text,
+                    new Font("Segoe UI", 10f, FontStyle.Bold),
+                    new Rectangle(e.Bounds.X + 10, e.Bounds.Y, e.Bounds.Width - 34, e.Bounds.Height),
+                    Color.FromArgb(248, 250, 252),
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+
+                int cx = e.Bounds.Right - 16;
+                int cy = e.Bounds.Y + e.Bounds.Height / 2;
+                using var chevronPen = new Pen(Accent, 2f);
+                e.Graphics.DrawLines(chevronPen, new[]
+                {
+                    new Point(cx - 4, cy - 2),
+                    new Point(cx, cy + 2),
+                    new Point(cx + 4, cy - 2)
+                });
+            };
+        }
+
         parent.Controls.Add(c);
         return c;
     }
