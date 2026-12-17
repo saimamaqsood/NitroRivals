@@ -9,12 +9,36 @@ namespace NitroRivals.Forms;
 public class GarageForm : Form
 {
     private readonly Panel _pnlCarPreview;
+    private readonly Panel _pnlStats;
     private Color _previewColor = Color.FromArgb(25, 95, 235);
     private readonly GarageRepository _repo = new();
     private readonly DataGridView _grid;
     private readonly Label _lblCoins;
     private readonly Label _lblInfo;
     private readonly Button _btnEquip, _btnEngine, _btnTire, _btnNitro, _btnSell;
+
+    // Animation: one timer drives the stat bars, car bobbing and nitro flames.
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 30 };
+    private int _tick;
+    private Vehicle? _car;   // car currently selected in the grid (used by the preview painter)
+
+    private static readonly Color Accent = Color.FromArgb(0, 210, 255);
+    private static readonly Color Gold   = Color.FromArgb(255, 200, 40);
+
+    /// <summary>One animated stat bar (Engine / Tires / Nitro).</summary>
+    private sealed class StatBar
+    {
+        public string Label = "";
+        public string Unit = "";
+        public int Level;
+        public double Current, Next;
+        public double Shown;                       // animated fill (0..1)
+        public double Target => Level / (double)Vehicle.MaxUpgradeLevel;
+        public double Ghost => Math.Min(1.0, (Level + 1) / (double)Vehicle.MaxUpgradeLevel);
+        public bool IsMax => Level >= Vehicle.MaxUpgradeLevel;
+    }
+
+    private readonly StatBar[] _bars = { new(), new(), new() };
 
     public GarageForm()
     {
@@ -24,7 +48,18 @@ public class GarageForm : Form
         _lblCoins = FormUi.AddLabel(this, "Coins: 0", 720, 24, 13f, true);
 
         _grid = FormUi.AddGrid(this, 20, 70, 860, 220);
-        _lblInfo = FormUi.AddLabel(this, "", 20, 305, 10.5f);
+        _lblInfo = FormUi.AddLabel(this, "", 20, 300, 10.5f);
+
+        // Stat bars panel (replaces the old text block)
+        _pnlStats = new Panel
+        {
+            Location = new Point(20, 345),
+            Size = new Size(480, 115),
+            BackColor = Color.Transparent
+        };
+        EnableDoubleBuffer(_pnlStats);
+        _pnlStats.Paint += (s, e) => DrawStats(e.Graphics, _pnlStats.ClientRectangle);
+        Controls.Add(_pnlStats);
 
         _pnlCarPreview = new Panel
         {
@@ -33,10 +68,7 @@ public class GarageForm : Form
             BackColor = Color.FromArgb(24, 28, 36),
             BorderStyle = BorderStyle.FixedSingle
         };
-        typeof(Panel).InvokeMember("DoubleBuffered",
-            System.Reflection.BindingFlags.SetProperty | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
-            null, _pnlCarPreview, new object[] { true });
-
+        EnableDoubleBuffer(_pnlCarPreview);
         _pnlCarPreview.Paint += (s, e) => DrawCarPreview(e.Graphics, _pnlCarPreview.ClientRectangle);
         Controls.Add(_pnlCarPreview);
 
@@ -47,6 +79,9 @@ public class GarageForm : Form
         _btnSell   = FormUi.AddButton(this, "Sell car", 740, 470, 140, primary: false);
         var btnClose = FormUi.AddButton(this, "Back", 20, 530, 150, primary: false);
 
+        // Equipped column is shown as a text badge instead of a checkbox.
+        _grid.CellFormatting += Grid_CellFormatting;
+
         _grid.SelectionChanged += (s, e) => UpdatePreview();
         _btnEquip.Click  += (s, e) => Act(r => _repo.EquipCar(Session.Id, (int)r["PlayerCarId"]));
         _btnEngine.Click += (s, e) => Act(r => _repo.UpgradeCar(Session.Id, (int)r["PlayerCarId"], "Engine"));
@@ -55,7 +90,45 @@ public class GarageForm : Form
         _btnSell.Click   += (s, e) => Sell();
         btnClose.Click   += (s, e) => Close();
 
+        _timer.Tick += (s, e) => OnTick();
+        _timer.Start();
+        FormClosed += (s, e) => { _timer.Stop(); _timer.Dispose(); };
+
         LoadData();
+    }
+
+    private static void EnableDoubleBuffer(Panel p)
+    {
+        typeof(Panel).InvokeMember("DoubleBuffered",
+            System.Reflection.BindingFlags.SetProperty | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+            null, p, new object[] { true });
+    }
+
+    private void OnTick()
+    {
+        _tick++;
+        foreach (var b in _bars)
+            b.Shown += (b.Target - b.Shown) * 0.18;   // ease towards the real level
+        _pnlStats.Invalidate();
+        _pnlCarPreview.Invalidate();
+    }
+
+    private void Grid_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
+    {
+        if (e.RowIndex < 0) return;
+        if (_grid.Rows[e.RowIndex].DataBoundItem is not DataRowView drv) return;
+
+        bool equipped = drv.Row.Table.Columns.Contains("IsEquipped")
+                        && drv["IsEquipped"] != DBNull.Value
+                        && Convert.ToBoolean(drv["IsEquipped"]);
+
+        if (_grid.Columns[e.ColumnIndex].Name == "Status")
+        {
+            e.Value = equipped ? "✔ EQUIPPED" : "";
+            e.FormattingApplied = true;
+        }
+        if (equipped)
+            e.CellStyle.ForeColor = Color.FromArgb(80, 220, 130);
     }
 
     private void LoadData()
@@ -63,14 +136,16 @@ public class GarageForm : Form
         try
         {
             _grid.DataSource = _repo.GetGarage(Session.Id);
-            FormUi.HideColumns(_grid, "PlayerCarId", "CarId", "Price", "BaseSpeed", "BaseHandling",
-                "BaseNitro", "EngineCost", "TireCost", "NitroCost");
+            FormUi.HideColumns(_grid, "PlayerId", "PlayerCarId", "CarId", "Price", "BaseSpeed", "BaseHandling",
+                "BaseNitro", "EngineCost", "TireCost", "NitroCost", "IsEquipped");
             FormUi.Header(_grid, "ModelName", "Car");
             FormUi.Header(_grid, "VehicleClass", "Class");
             FormUi.Header(_grid, "EngineLevel", "Engine");
             FormUi.Header(_grid, "TireLevel", "Tires");
             FormUi.Header(_grid, "NitroLevel", "Nitro");
-            FormUi.Header(_grid, "IsEquipped", "Equipped");
+
+            if (!_grid.Columns.Contains("Status"))
+                _grid.Columns.Add("Status", "Equipped");
 
             Session.Coins = _repo.GetCoins(Session.Id);
             _lblCoins.Text = $"Coins: {Session.Coins}";
@@ -97,6 +172,12 @@ public class GarageForm : Form
         DataRow? row = FormUi.SelectedRow(_grid);
         if (row == null) { FormUi.Error("Select a car first."); return; }
 
+        if (_grid.Rows.Count <= 1)
+        {
+            FormUi.Error("You can't sell your last car.");
+            return;
+        }
+
         int refund = Convert.ToInt32(row["Price"]) / 2;
         var answer = MessageBox.Show(
             $"Sell the {row["ModelName"]} for {refund} coins?\nIts upgrades are lost.",
@@ -106,50 +187,141 @@ public class GarageForm : Form
         Act(r => _repo.SellCar(Session.Id, (int)r["PlayerCarId"]));
     }
 
-    /// <summary>Shows what each upgrade would change, using a copy of the car (copy constructor).</summary>
+    /// <summary>Refreshes buttons, info text and stat bars for the selected car.</summary>
     private void UpdatePreview()
     {
         DataRow? row = FormUi.SelectedRow(_grid);
         bool has = row != null;
-        _btnEquip.Enabled = _btnSell.Enabled = has;
-        _btnEngine.Enabled = _btnTire.Enabled = _btnNitro.Enabled = has;
+        _btnEquip.Enabled = has;
+        _btnSell.Enabled = has && _grid.Rows.Count > 1;   // last car can never be sold
 
         if (row == null)
         {
+            _car = null;
             _lblInfo.Text = "";
             _previewColor = Color.FromArgb(25, 95, 235);
+            _btnEngine.Enabled = _btnTire.Enabled = _btnNitro.Enabled = false;
+            foreach (var b in _bars) { b.Level = 0; b.Shown = 0; }
+            _pnlStats.Invalidate();
             _pnlCarPreview.Invalidate();
             return;
         }
 
         Vehicle car = VehicleFactory.FromRow(row);
+        _car = car;
         _previewColor = GetCarColor(car);
+
+        _lblInfo.Text = $"{car}" + (_grid.Rows.Count <= 1 ? "   (your last car can't be sold)" : "");
+
+        FillBar(_bars[0], "Engine (top speed)", "km/h", car, c => c.EngineLevel, c => c.EngineLevel++,
+            c => c.TopSpeed * 3.6);
+        FillBar(_bars[1], "Tires (corner speed)", "km/h", car, c => c.TireLevel, c => c.TireLevel++,
+            c => c.CalculateCornerSpeed(c.TopSpeed) * 3.6);
+        FillBar(_bars[2], "Nitro (duration)", "s", car, c => c.NitroLevel, c => c.NitroLevel++,
+            c => c.NitroSeconds);
+
+        SetUpgradeButton(_btnEngine, "Engine", car.EngineLevel, row, "EngineCost");
+        SetUpgradeButton(_btnTire,   "Tires",  car.TireLevel,   row, "TireCost");
+        SetUpgradeButton(_btnNitro,  "Nitro",  car.NitroLevel,  row, "NitroCost");
+
+        _pnlStats.Invalidate();
         _pnlCarPreview.Invalidate();
-
-        _btnEngine.Enabled = car.EngineLevel < Vehicle.MaxUpgradeLevel;
-        _btnTire.Enabled   = car.TireLevel   < Vehicle.MaxUpgradeLevel;
-        _btnNitro.Enabled  = car.NitroLevel  < Vehicle.MaxUpgradeLevel;
-
-        _lblInfo.Text =
-            $"{car}\n" +
-            $"Top speed {car.TopSpeed * 3.6:F0} km/h   |   Corner speed {car.CalculateCornerSpeed(car.TopSpeed) * 3.6:F0} km/h   |   Nitro {car.NitroSeconds:F1} s\n\n" +
-            Describe(car, row, "Engine (top speed)", "EngineCost", c => c.EngineLevel, c => c.EngineLevel++,
-                c => c.TopSpeed * 3.6, "km/h") + "\n" +
-            Describe(car, row, "Tires (corner speed)", "TireCost", c => c.TireLevel, c => c.TireLevel++,
-                c => c.CalculateCornerSpeed(c.TopSpeed) * 3.6, "km/h") + "\n" +
-            Describe(car, row, "Nitro (duration)", "NitroCost", c => c.NitroLevel, c => c.NitroLevel++,
-                c => c.NitroSeconds, "s");
     }
 
-    private static string Describe(Vehicle car, DataRow row, string label, string costColumn,
-        Func<Vehicle, int> level, Action<Vehicle> upgrade, Func<Vehicle, double> stat, string unit)
+    /// <summary>Button text shows the cost; disabled at MAX level or when coins are short.</summary>
+    private static void SetUpgradeButton(Button btn, string name, int level, DataRow row, string costColumn)
     {
-        if (level(car) >= Vehicle.MaxUpgradeLevel)
-            return $"{label}: MAX level";
+        if (level >= Vehicle.MaxUpgradeLevel)
+        {
+            btn.Text = $"{name} MAX";
+            btn.Enabled = false;
+            return;
+        }
+
+        int cost = row[costColumn] == DBNull.Value ? 0 : Convert.ToInt32(row[costColumn]);
+        if (Session.Coins >= cost)
+        {
+            btn.Text = $"Upgrade {name} ({cost})";
+            btn.Enabled = true;
+        }
+        else
+        {
+            btn.Text = $"{name}: need {cost - Session.Coins} more";
+            btn.Enabled = false;
+        }
+    }
+
+    private static void FillBar(StatBar bar, string label, string unit, Vehicle car,
+        Func<Vehicle, int> level, Action<Vehicle> upgrade, Func<Vehicle, double> stat)
+    {
+        bar.Label = label;
+        bar.Unit = unit;
+        bar.Level = level(car);
+        bar.Current = stat(car);
+
+        if (bar.IsMax)
+        {
+            bar.Next = bar.Current;
+            return;
+        }
 
         Vehicle preview = car.Clone();      // copy constructor: the real car is untouched
         upgrade(preview);
-        return $"{label}: {stat(car):F1} -> {stat(preview):F1} {unit}   (cost {row[costColumn]} coins)";
+        bar.Next = stat(preview);
+    }
+
+    private void DrawStats(Graphics g, Rectangle rect)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var labelFont = new Font("Segoe UI", 9f, FontStyle.Bold);
+        using var valueFont = new Font("Segoe UI", 9f);
+        using var labelBrush = new SolidBrush(Color.FromArgb(200, 210, 230));
+        using var trackBrush = new SolidBrush(Color.FromArgb(32, 38, 54));
+
+        int barW = rect.Width - 10;
+        for (int i = 0; i < _bars.Length; i++)
+        {
+            var b = _bars[i];
+            if (string.IsNullOrEmpty(b.Label)) continue;
+
+            int y = 4 + i * 37;
+            g.DrawString(b.Label, labelFont, labelBrush, 0, y);
+
+            string value = b.IsMax
+                ? $"{b.Current:F1} {b.Unit}   MAX"
+                : $"{b.Current:F1} -> {b.Next:F1} {b.Unit}";
+            using (var vb = new SolidBrush(b.IsMax ? Gold : Accent))
+            {
+                SizeF sz = g.MeasureString(value, valueFont);
+                g.DrawString(value, valueFont, vb, barW - sz.Width, y);
+            }
+
+            var track = new Rectangle(0, y + 19, barW, 10);
+            g.FillRectangle(trackBrush, track);
+
+            // ghost bar = where the bar will be after the next upgrade
+            if (!b.IsMax)
+            {
+                int ghostW = (int)(barW * b.Ghost);
+                using var ghost = new SolidBrush(Color.FromArgb(70, Accent));
+                g.FillRectangle(ghost, 0, track.Y, ghostW, track.Height);
+            }
+
+            int fillW = (int)(barW * Math.Clamp(b.Shown, 0, 1));
+            if (fillW > 0)
+            {
+                using var fill = new SolidBrush(b.IsMax ? Gold : Accent);
+                g.FillRectangle(fill, 0, track.Y, fillW, track.Height);
+            }
+
+            // level notches (5 segments)
+            using var notch = new Pen(Color.FromArgb(18, 22, 32), 2f);
+            for (int n = 1; n < Vehicle.MaxUpgradeLevel; n++)
+            {
+                int x = barW * n / Vehicle.MaxUpgradeLevel;
+                g.DrawLine(notch, x, track.Y, x, track.Bottom);
+            }
+        }
     }
 
     private static Color GetCarColor(Vehicle car)
@@ -215,85 +387,157 @@ public class GarageForm : Form
         if (row == null) return;
 
         int cx = rect.X + rect.Width / 2;
-        int baseY = rect.Bottom - 16;
+        int bob = (int)Math.Round(Math.Sin(_tick * 0.12) * 2);   // gentle idle bobbing
+        int baseY = rect.Bottom - 12 + bob;
 
-        Color baseColor = _previewColor;
-        Color darkShade = ControlPaint.Dark(baseColor, 0.25f);
-        Color lightHighlight = ControlPaint.Light(baseColor, 0.25f);
+        // Draw the car in its own local units (origin = bottom centre, y negative = up), then scale.
+        var saved = g.Save();
+        g.TranslateTransform(cx, baseY);
+        g.ScaleTransform(0.62f, 0.62f);
 
-        using (var shadowBrush = new SolidBrush(Color.FromArgb(140, 0, 0, 0)))
-            g.FillEllipse(shadowBrush, cx - 82, baseY - 8, 164, 16);
-
-        using (var tireBrush = new SolidBrush(Color.FromArgb(16, 18, 22)))
+        // Golden pulsing aura when every upgrade is maxed
+        bool allMax = _car != null
+            && _car.EngineLevel >= Vehicle.MaxUpgradeLevel
+            && _car.TireLevel   >= Vehicle.MaxUpgradeLevel
+            && _car.NitroLevel  >= Vehicle.MaxUpgradeLevel;
+        if (allMax)
         {
-            g.FillRectangle(tireBrush, cx - 72, baseY - 26, 22, 26);
-            g.FillRectangle(tireBrush, cx + 50, baseY - 26, 22, 26);
+            int alpha = 70 + (int)(50 * (Math.Sin(_tick * 0.15) + 1) / 2);
+            using var auraPen = new Pen(Color.FromArgb(alpha, Gold), 5f);
+            g.DrawEllipse(auraPen, -130, -160, 260, 180);
         }
 
-        Point[] roof =
-        {
-            new Point(cx - 38, baseY - 62),
-            new Point(cx + 38, baseY - 62),
-            new Point(cx + 54, baseY - 38),
-            new Point(cx - 54, baseY - 38)
-        };
-        using (var roofBrush = new SolidBrush(darkShade))
-            g.FillPolygon(roofBrush, roof);
+        DrawRearCar(g, _previewColor);
 
-        Point[] glass =
+        // Nitro flames: longer with each Nitro level, blue from level 3 up
+        if (_car != null && _car.NitroLevel > 0)
         {
-            new Point(cx - 32, baseY - 58),
-            new Point(cx + 32, baseY - 58),
-            new Point(cx + 45, baseY - 40),
-            new Point(cx - 45, baseY - 40)
-        };
-        using (var glassBrush = new SolidBrush(Color.FromArgb(22, 32, 48)))
-            g.FillPolygon(glassBrush, glass);
-
-        if (carClass != "Truck")
-        {
-            using var wingBrush = new SolidBrush(darkShade);
-            if (carClass == "Sports")
+            int flicker = (_tick % 4) * 3;
+            int len = 14 + _car.NitroLevel * 9 + flicker;
+            Color outer = _car.NitroLevel >= 3 ? Color.FromArgb(190, 60, 150, 255) : Color.FromArgb(190, 255, 140, 30);
+            Color inner = _car.NitroLevel >= 3 ? Color.FromArgb(230, 190, 230, 255) : Color.FromArgb(230, 255, 230, 120);
+            foreach (int px in new[] { -60, 60 })
             {
-                g.FillRectangle(wingBrush, cx - 44, baseY - 46, 5, 8);
-                g.FillRectangle(wingBrush, cx + 39, baseY - 46, 5, 8);
-                g.FillRectangle(wingBrush, cx - 58, baseY - 50, 116, 5);
-            }
-            else
-            {
-                g.FillRectangle(wingBrush, cx - 62, baseY - 41, 124, 5);
+                using var ob = new SolidBrush(outer);
+                using var ib = new SolidBrush(inner);
+                g.FillPolygon(ob, new[] { new Point(px - 8, -22), new Point(px + 8, -22), new Point(px, -22 + len) });
+                g.FillPolygon(ib, new[] { new Point(px - 4, -22), new Point(px + 4, -22), new Point(px, -22 + len / 2) });
             }
         }
 
-        Point[] body =
+        g.Restore(saved);
+    }
+
+    // ---------- Rear-view 3D-style car (same look as the race cars) ----------
+
+    private static GraphicsPath RoundRect(float x, float y, float w, float h, float r)
+    {
+        float d = r * 2;
+        var p = new GraphicsPath();
+        p.AddArc(x, y, d, d, 180, 90);
+        p.AddArc(x + w - d, y, d, d, 270, 90);
+        p.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+        p.AddArc(x, y + h - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+
+    private static void FillGradient(Graphics g, GraphicsPath path, Color top, Color bottom)
+    {
+        RectangleF b = path.GetBounds();
+        b.Inflate(1, 1);
+        using var br = new LinearGradientBrush(b, top, bottom, 90f);
+        g.FillPath(br, path);
+    }
+
+    /// <summary>Draws a car seen from behind. Local units: x -105..105, y 0 (ground) to -142 (roof).</summary>
+    private static void DrawRearCar(Graphics g, Color body)
+    {
+        Color light = ControlPaint.Light(body, 0.35f);
+        Color dark  = ControlPaint.Dark(body, 0.2f);
+
+        // ground shadow
+        using (var sh = new SolidBrush(Color.FromArgb(120, 0, 0, 0)))
+            g.FillEllipse(sh, -108, -14, 216, 28);
+
+        // wheels
+        using (var wb = new SolidBrush(Color.FromArgb(16, 18, 22)))
         {
-            new Point(cx - 60, baseY - 38),
-            new Point(cx + 60, baseY - 38),
-            new Point(cx + 68, baseY - 12),
-            new Point(cx - 68, baseY - 12)
-        };
-        using (var bodyBrush = new SolidBrush(baseColor))
-            g.FillPolygon(bodyBrush, body);
-
-        using (var hiPen = new Pen(lightHighlight, 2f))
-            g.DrawLine(hiPen, cx - 58, baseY - 37, cx + 58, baseY - 37);
-
-        using (var bumperBrush = new SolidBrush(Color.FromArgb(24, 28, 36)))
-            g.FillRectangle(bumperBrush, cx - 64, baseY - 14, 128, 10);
-
-        using (var glowBrush = new SolidBrush(Color.FromArgb(90, 255, 50, 50)))
-        using (var tailBrush = new SolidBrush(Color.FromArgb(255, 55, 55)))
-        {
-            g.FillRectangle(glowBrush, cx - 61, baseY - 32, 30, 11);
-            g.FillRectangle(glowBrush, cx + 31, baseY - 32, 30, 11);
-            g.FillRectangle(tailBrush, cx - 58, baseY - 30, 24, 7);
-            g.FillRectangle(tailBrush, cx + 34, baseY - 30, 24, 7);
+            foreach (float x in new[] { -98f, 72f })
+            {
+                using var w = RoundRect(x, -64, 26, 64, 8);
+                g.FillPath(wb, w);
+            }
         }
 
-        using (var pipeBrush = new SolidBrush(Color.Silver))
+        // side mirrors
+        using (var mb = new SolidBrush(dark))
         {
-            g.FillEllipse(pipeBrush, cx - 44, baseY - 11, 10, 6);
-            g.FillEllipse(pipeBrush, cx + 34, baseY - 11, 10, 6);
+            g.FillEllipse(mb, -104, -96, 28, 15);
+            g.FillEllipse(mb, 76, -96, 28, 15);
+        }
+
+        // cabin (rounded roof)
+        using (var roof = new GraphicsPath())
+        {
+            roof.AddBezier(-68, -78, -64, -128, -40, -142, 0, -142);
+            roof.AddBezier(0, -142, 40, -142, 64, -128, 68, -78);
+            roof.CloseFigure();
+            FillGradient(g, roof, light, body);
+        }
+
+        // rear window
+        using (var win = new GraphicsPath())
+        {
+            win.AddBezier(-54, -84, -50, -120, -34, -132, 0, -132);
+            win.AddBezier(0, -132, 34, -132, 50, -120, 54, -84);
+            win.CloseFigure();
+            FillGradient(g, win, Color.FromArgb(78, 98, 135), Color.FromArgb(20, 28, 46));
+        }
+
+        // lower body
+        using (var lower = RoundRect(-92, -80, 184, 60, 24))
+            FillGradient(g, lower, light, dark);
+
+        // glossy highlight line
+        using (var gloss = new Pen(Color.FromArgb(110, 255, 255, 255), 3f))
+            g.DrawLine(gloss, -66, -74, 66, -74);
+
+        // bumper
+        using (var bump = RoundRect(-84, -36, 168, 30, 10))
+            FillGradient(g, bump, Color.FromArgb(44, 48, 60), Color.FromArgb(14, 16, 22));
+
+        // tail lights (two pairs, with glow)
+        using (var glow = new SolidBrush(Color.FromArgb(90, 255, 60, 70)))
+        using (var core = new SolidBrush(Color.FromArgb(235, 40, 50)))
+        using (var spec = new SolidBrush(Color.FromArgb(200, 255, 200, 200)))
+        {
+            foreach (int side in new[] { -1, 1 })
+            {
+                foreach (float x in new[] { 50f, 74f })
+                {
+                    float lx = side * x;
+                    g.FillEllipse(glow, lx - 13, -72, 26, 26);
+                    g.FillEllipse(core, lx - 7, -66, 14, 14);
+                    g.FillEllipse(spec, lx - 3, -63, 5, 5);
+                }
+            }
+        }
+
+        // number plate
+        using (var plate = RoundRect(-24, -56, 48, 16, 4))
+        using (var pb = new SolidBrush(Color.FromArgb(235, 235, 242)))
+            g.FillPath(pb, plate);
+
+        // exhaust pipes
+        using (var ring = new SolidBrush(Color.FromArgb(200, 204, 214)))
+        using (var hole = new SolidBrush(Color.FromArgb(20, 22, 28)))
+        {
+            foreach (int side in new[] { -1, 1 })
+            {
+                g.FillEllipse(ring, side * 60 - 9, -30, 18, 11);
+                g.FillEllipse(hole, side * 60 - 5, -28, 10, 6);
+            }
         }
     }
 }

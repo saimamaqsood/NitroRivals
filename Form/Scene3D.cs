@@ -1,4 +1,5 @@
 ﻿using System.Drawing.Drawing2D;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using NitroRivals.Drivers;
 using NitroRivals.Hurdles;
@@ -364,6 +365,24 @@ internal static class Scene3D
         }
     }
 
+    private static Color GetPlayerCarColor(Vehicle? vehicle)
+    {
+        string name = (vehicle?.ModelName ?? "").Trim().ToLowerInvariant();
+        if (name.Contains("spark")) return Color.FromArgb(25, 95, 235);
+        if (name.Contains("falcon") || name.Contains("turbo")) return Color.FromArgb(230, 55, 70);
+        if (name.Contains("vortex") || name.Contains("gt")) return Color.FromArgb(145, 55, 235);
+        if (name.Contains("muscle")) return Color.FromArgb(215, 35, 55);
+        if (name.Contains("truck")) return Color.FromArgb(245, 130, 20);
+
+        return vehicle?.VehicleClass?.Trim().ToLowerInvariant() switch
+        {
+            "muscle" => Color.FromArgb(215, 35, 55),
+            "truck"  => Color.FromArgb(245, 130, 20),
+            "sports" => Color.FromArgb(25, 95, 235),
+            _        => Color.FromArgb(25, 95, 235)
+        };
+    }
+
     public static void Draw(Graphics g, Size size, RaceEngine engine)
     {
         _g = g;
@@ -486,9 +505,10 @@ internal static class Scene3D
             bool me = ReferenceEquals(d, player);
             double x = Lanes.GetOrCreateValue(d).X;
             double up = me ? player.JumpHeight * 3 : 0;
-            Color paint = Color.FromArgb(25, 95, 235);
-            if (!me) paint = new[] { Color.FromArgb(245, 170, 20), Color.WhiteSmoke, Color.FromArgb(215, 35, 55), Color.SeaGreen }
-                [Math.Abs(d.Name.Sum(ch => (int)ch)) % 4];
+            Color paint = me
+                ? GetPlayerCarColor(d?.Vehicle ?? player?.Vehicle)
+                : new[] { Color.FromArgb(245, 170, 20), Color.WhiteSmoke, Color.FromArgb(215, 35, 55), Color.SeaGreen }
+                    [Math.Abs((d?.Name ?? "").Sum(ch => (int)ch)) % 4];
             Car(paint, x, d.Distance, up);
 
             if (me || !Project(At(x, 3, d.Distance), out var tag)) continue;
