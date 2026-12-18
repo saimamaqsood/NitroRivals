@@ -1,4 +1,4 @@
-﻿using System.Drawing.Drawing2D;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using NitroRivals.Drivers;
@@ -9,13 +9,14 @@ using NitroRivals.Services;
 namespace NitroRivals.Forms;
 
 /// <summary>Small 3D renderer: world points are projected through a chase camera.</summary>
-internal static class Scene3D
+internal static partial class Scene3D
 {
     private readonly record struct V(double X, double Y, double Z);
     private sealed class Smooth { public double X = double.NaN; }
     private static readonly ConditionalWeakTable<IDriver, Smooth> Lanes = new();
 
-    private const double LaneW = 3.2, Half = 6.6;
+    // Half = half road width. 5 lanes * 3.2 = 16 wide (+-8.0), so 8.2 leaves a small margin.
+    private const double LaneW = 3.2, Half = 8.2;
     private static double _camX, _camY, _camZ, _slope, _f, _cx, _horizon;
     private static Graphics _g = null!;
 
@@ -226,7 +227,7 @@ internal static class Scene3D
         switch (h)
         {
             case BallHurdle ball:
-                Ball(ball.IsFootball, x, z, 1.3 + Math.Abs(Math.Sin(time * 4 + z)) * 1.2);
+                Ball(ball.IsFootball, x, z, 1.3 + Math.Abs(Math.Sin(time * 6 + z)) * 1.2);
                 break;
             case FanHurdle fan:
                 Cutter(fan, z);
@@ -318,6 +319,7 @@ internal static class Scene3D
         for (int i = 0; i < 80; i++)
             _g.FillEllipse(System.Drawing.Brushes.White, i * 137 % size.Width, i * 53 % (int)(_horizon * 0.8), 2, 2);
 
+        if (IsCup) CupSky(size);
         if (progress < 0.82) return;
         var palette = new[] { Color.Gold, Color.DeepPink, Color.Cyan, Color.Lime, Color.OrangeRed, Color.MediumPurple };
         for (int i = 0; i < 7; i++)
@@ -429,8 +431,9 @@ internal static class Scene3D
             {
                 if (tunnel)
                 {
-                    V Arc(int k, double az) => At(10 * Math.Cos((-12 + k * 17) * Math.PI / 180),
-                        Math.Max(0, 3 + 10 * Math.Sin((-12 + k * 17) * Math.PI / 180)), az);
+                    // Tunnel arc radius widened (10 -> 11) to clear the 5-lane road.
+                    V Arc(int k, double az) => At(11 * Math.Cos((-12 + k * 17) * Math.PI / 180),
+                        Math.Max(0, 3 + 11 * Math.Sin((-12 + k * 17) * Math.PI / 180)), az);
                     for (int k = 0; k < 12; k++)
                     {
                         double glow = 0.45 + 0.75 * Math.Abs(k - 5.5) / 5.5;
@@ -443,12 +446,12 @@ internal static class Scene3D
                 {
                     foreach (int side in new[] { -1, 1 })
                     {
-                        Strip(Color.FromArgb(60, 180, 245), side * Half, side * 9.2, 0, 0);
-                        Strip(odd ? Color.FromArgb(190, 45, 90) : Color.FromArgb(165, 35, 75), side * 9.2, side * 9.8, 0, 1.6);
+                        Strip(Color.FromArgb(60, 180, 245), side * Half, side * 10.2, 0, 0);
+                        Strip(odd ? Color.FromArgb(190, 45, 90) : Color.FromArgb(165, 35, 75), side * 10.2, side * 10.8, 0, 1.6);
                         if (part < 0.82 || part > 1.05) continue;
-                        Strip(Color.FromArgb(30, 32, 56), side * 9.8, side * 14, 0, 0);
-                        Strip(Color.FromArgb(40, odd ? 125 : 140, 225), side * 10.5, side * 11, 1.8, 4.5);
-                        Strip(Color.FromArgb(14, 16, 34), side * 11, side * 14, 4.5, 9.5);
+                        Strip(Color.FromArgb(30, 32, 56), side * 10.8, side * 14, 0, 0);
+                        Strip(Color.FromArgb(40, odd ? 125 : 140, 225), side * 11.5, side * 12, 1.8, 4.5);
+                        Strip(Color.FromArgb(14, 16, 34), side * 12, side * 14, 4.5, 9.5);
                     }
                 }
 
@@ -463,8 +466,9 @@ internal static class Scene3D
             }
 
             bool In(double z) => z >= z0 && z < z1;
+            if (IsCup && !tunnel) CupSide(z0, seg, time);
 
-            if (!tunnel && (int)(z0 / seg) % 40 == 8) Gantry(z0, time, null);
+            if (!tunnel && (int)(z0 / seg) % 40 == 8) { Gantry(z0, time, null); if (IsCup) CupBanner(z0); }
             if (In(length)) Gantry(length, time, "🏁 FINISH 🏁");
             for (int k = 0; k < 4; k++)
             {
@@ -480,8 +484,8 @@ internal static class Scene3D
             if (!tunnel && part <= 0.82 && (int)(z0 / seg) % 6 == 0)
                 foreach (int side in new[] { -1, 1 })
                 {
-                    Line(Color.Silver, 0.12, At(side * 10.5, 0, z0), At(side * 10.5, 4.5, z0));
-                    Solid(Color.FromArgb(25, 95, 215), side * 10.5, z0, 2.2, 4.5, 0.9, 0.9, 0.1);
+                    Line(Color.Silver, 0.12, At(side * 11.5, 0, z0), At(side * 11.5, 4.5, z0));
+                    Solid(Color.FromArgb(25, 95, 215), side * 11.5, z0, 2.2, 4.5, 0.9, 0.9, 0.1);
                 }
 
             foreach (var coin in engine.Context.Coins)

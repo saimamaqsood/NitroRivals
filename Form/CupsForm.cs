@@ -178,18 +178,15 @@ public class CupsForm : Form
                     TrackName = (string)info["TrackName"],
                     LengthMeters = length,
                     CornerCount = (int)info["CornerCount"],
-                    HurdleCount = (int)(length / 200),
+                    HurdleCount = Math.Max(2, (int)(length / 500)),
                     AiDifficulty = difficulty,
                     LevelNumber = difficulty,
                     CupEntryId = entryId,
                     RoundNumber = round
                 };
 
-                if (RaceForm.Launch(this, request) == null)
-                {
-                    LoadData();
-                    return;
-                }
+                try { Scene3D.IsCup = true; if (RaceForm.Launch(this, request) == null) { LoadData(); return; } }
+                finally { Scene3D.IsCup = false; }
                 info = _repo.GetCupEntry(entryId, Session.Id);
                 round = (int)info["CurrentRound"];
             }

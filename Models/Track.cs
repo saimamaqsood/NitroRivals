@@ -3,7 +3,7 @@ namespace NitroRivals.Models;
 /// <summary>A race track: a straight distance with corner zones spread along it.</summary>
 public class Track
 {
-    public const int LaneCount = 4;
+    public const int LaneCount = 5;
     public const double CornerLength = 80;   // metres
 
     private readonly List<double> _corners = new();

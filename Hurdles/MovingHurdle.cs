@@ -28,14 +28,14 @@ public abstract class MovingHurdle : Hurdle
 
 public class HammerHurdle : MovingHurdle
 {
-    public HammerHurdle(double position, int lane) : base(position, lane, 1.3) { }
+    public HammerHurdle(double position, int lane) : base(position, lane, 2.0) { }
     public override string Name => "Swinging hammer";
     public override HurdleEffect OnHit() => new(0.20, 1.2);
 }
 
 public class SlidingBarrier : MovingHurdle
 {
-    public SlidingBarrier(double position, int lane) : base(position, lane, 0.8) { }
+    public SlidingBarrier(double position, int lane) : base(position, lane, 1.3) { }
     public override string Name => "Sliding barrier";
     public override HurdleEffect OnHit() => new(0.40, 0.8);
 }

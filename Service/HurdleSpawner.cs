@@ -1,4 +1,5 @@
-﻿using NitroRivals.Hurdles;
+﻿using NitroRivals.Forms;
+using NitroRivals.Hurdles;
 using NitroRivals.Models;
 
 namespace NitroRivals.Services;
@@ -25,7 +26,19 @@ public static class HurdleSpawner
             double part = position / track.LengthMeters;
             bool footballs = part > 0.25 && part < 0.36;   // only one football zone
 
-            if (footballs)          // many balls close together: weave between them
+            if (footballs && Scene3D.IsCup)
+            {
+                // Cup only: a group of 3 balls, one lane stays free so the car can pass
+                int free = rng.Next(Track.LaneCount);
+                int placed = 0;
+                for (int l = 0; l < Track.LaneCount && placed < 3; l++)
+                {
+                    if (l == free) continue;
+                    hurdles.Add(new BallHurdle(position + placed * 2, l, placed % 2 == 0));
+                    placed++;
+                }
+            }
+            else if (footballs)     // other modes stay exactly as before
             {
                 for (int k = 0; k < 5; k++)
                     hurdles.Add(new BallHurdle(position + k * 8, (lane + k) % Track.LaneCount, k % 2 == 0));

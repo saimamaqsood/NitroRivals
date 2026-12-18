@@ -58,7 +58,11 @@ public static class RaceSetup
         if (request.Mode != RaceModes.TimeTrial)
         {
             int difficulty = Math.Clamp(request.AiDifficulty, 1, 10);
-            for (int i = 1; i <= 3; i++)
+
+            // Bronze Cup (AI 2) has 4 rivals, so 5 cars in total. Everything else keeps 3 rivals.
+            int rivalCount = (request.Mode == RaceModes.Cup && request.AiDifficulty <= 2) ? 4 : 3;
+
+            for (int i = 1; i <= rivalCount; i++)
             {
                 Vehicle aiCar = VehicleFactory.Create("Muscle", $"Rival {i}", 195, 75, 50);
                 drivers.Add(new AiDriver($"Rival {i}", aiCar, difficulty));
@@ -68,7 +72,7 @@ public static class RaceSetup
         return new RaceEngine(request, context, player, drivers, carId);
     }
 
-   private static void PopulateCoins(RaceContext context)
+    private static void PopulateCoins(RaceContext context)
     {
         context.Coins.Clear();
         double step = 10.0; // Pehle 25.0 tha; kam karne se coins zyada aayenge
@@ -87,6 +91,7 @@ public static class RaceSetup
             });
         }
     }
+
     private static Vehicle LoadEquippedVehicle(ref int carId)
     {
         try

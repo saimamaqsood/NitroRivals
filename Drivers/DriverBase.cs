@@ -1,3 +1,4 @@
+using NitroRivals.Hurdles;
 using NitroRivals.Models;
 
 namespace NitroRivals.Drivers;
@@ -10,11 +11,14 @@ public abstract class DriverBase : IDriver
 {
     private const double Acceleration = 18.0;   // m/s^2
     private const double Braking = 45.0;        // m/s^2
+    private const double BoostSeconds = 2.0;    // green arrows: speed up for 2 s
+    private const double BoostFactor = 1.35;
 
     private readonly HashSet<Hurdle> _hitHurdles = new();
     private double _elapsed;
     private double _stunTimer;
     private double _stunMultiplier = 1.0;
+    private double _boostTimer;
     private int _lane = 1;
     public void SetLane(int lane)
     {
@@ -84,6 +88,13 @@ public abstract class DriverBase : IDriver
             NitroRemaining = Math.Max(0, NitroRemaining - dt);
         }
 
+        // 2b. Boost pad: extra speed for a short time
+        if (_boostTimer > 0)
+        {
+            target *= BoostFactor;
+            _boostTimer = Math.Max(0, _boostTimer - dt);
+        }
+
         // 3. Corners slow the car down
         if (context.Track.IsInCorner(Distance))
             target = Math.Min(target, Vehicle.CalculateCornerSpeed(target) * CornerSkill);
@@ -121,7 +132,17 @@ public abstract class DriverBase : IDriver
     {
         foreach (Hurdle h in context.Hurdles)
         {
-            if (_hitHurdles.Contains(h) || h.Lane != Lane) continue;
+            if (_hitHurdles.Contains(h)) continue;
+
+            // Moving hurdles (hammer, sliding barrier) can sit between two lanes,
+            // so compare their drawn position with the car's lane.
+            // The fan cutter spans the whole road, so it hits in every lane.
+            bool sameLane = h is FanHurdle
+                ? true
+                : h is MovingHurdle mh
+                    ? Math.Abs(mh.VisualLane - Lane) < 0.8
+                    : h.Lane == Lane;
+            if (!sameLane) continue;
 
             double startZone = h.Position - 1.5;
             double endZone = h.Position + Hurdle.Length + 1.5;
@@ -129,13 +150,23 @@ public abstract class DriverBase : IDriver
             if (!overlaps) continue;
 
             var effect = h.OnHit();                                 // polymorphic call
+            _hitHurdles.Add(h);
+
+            // Green arrows: speed UP, no life lost
+            if (h is BoostPad)
+            {
+                _boostTimer = BoostSeconds;
+                Speed *= 1.2;
+                LastHitHurdle = h.Name;
+                continue;
+            }
+
             _stunMultiplier = Math.Clamp(effect.SpeedMultiplier, 0.18, 0.60);
             _stunTimer = Math.Max(effect.StunSeconds, 2.2);
             Speed = Math.Max(6.0, Speed * _stunMultiplier);
             HurdlesHit++;
             LastHitHurdle = h.Name;
             HitFlashTimer = 1.2;
-            _hitHurdles.Add(h);
         }
     }
 }

@@ -51,8 +51,6 @@ public class RaceRepository
                     TrackId,
                     TrackName,
                     COALESCE(TrackLengthMeters, 1500) AS TrackLengthMeters,
-                CAST(COALESCE(TrackLengthMeters, 1500) AS FLOAT) AS LengthMeters,
-                CAST(GREATEST(4, COALESCE(TrackLengthMeters, 1500) / 250) AS INT) AS HurdleCount,
                     COALESCE(DifficultyRating, 3) AS DifficultyRating
                 FROM Tracks
                 ORDER BY TrackId
@@ -95,7 +93,8 @@ public class RaceRepository
         int rewardCoins = position == 1 ? 150 : position == 2 ? 100 : 60;
         int safeCollected = Math.Max(0, coinsCollected);
         int coinsEarned = rewardCoins + safeCollected;
-        int pointsEarned = position == 1 ? 50 : position == 2 ? 30 : 15;
+        int pointsEarned = position == 1 ? 50 : position == 2 ? 30
+            : (request.Mode == RaceModes.Cup && position > 3) ? 0 : 15;
         int newCoins = Session.Coins + coinsEarned;
         bool unlockedNext = false;
 
@@ -128,8 +127,10 @@ public class RaceRepository
                 using var addCupPoints = new SqlCommand(@"
                     UPDATE CupStandings
                     SET TotalPoints = COALESCE(TotalPoints, 0) + @PointsEarned,
+                        RoundsPlayed = COALESCE(RoundsPlayed, 0) + 1,
                         UpdatedAt = SYSUTCDATETIME()
-                    WHERE StandingId = @EntryId AND PlayerId = @PlayerId;", conn, tx);
+                    WHERE StandingId = @EntryId AND PlayerId = @PlayerId
+                      AND COALESCE(IsFinished, 0) = 0;", conn, tx);
                 addCupPoints.Parameters.AddWithValue("@PointsEarned", pointsEarned);
                 addCupPoints.Parameters.AddWithValue("@EntryId", request.CupEntryId.Value);
                 addCupPoints.Parameters.AddWithValue("@PlayerId", playerId);

@@ -189,7 +189,9 @@ public class LoginForm : Form
     {
         if (_txtUser.Text.Trim() == "" || _txtPass.Text == "")
         {
-            FormUi.Error("Please enter your username and password.");
+            ThemedDialog.Show(this, "MISSING FIELDS",
+                "Please enter your username and password.",
+                Theme.Orange, "OK");
             return;
         }
 
@@ -201,11 +203,15 @@ public class LoginForm : Form
             switch (result)
             {
                 case LoginResult.InvalidCredentials:
-                    FormUi.Error("Incorrect username or password.");
+                    ThemedDialog.Show(this, "LOGIN FAILED",
+                        "Incorrect username or password.",
+                        Theme.Orange, "TRY AGAIN");
                     break;
 
                 case LoginResult.NotVerified:
-                    FormUi.Info("Your account is not verified yet. Please enter the code sent to your email.");
+                    ThemedDialog.Show(this, "VERIFY ACCOUNT",
+                        "Your account is not verified yet. Please enter the code sent to your email.",
+                        Theme.Cyan, "CONTINUE");
                     using (var otp = new OtpForm(playerId, email))
                     {
                         otp.ShowDialog(this);
@@ -219,7 +225,9 @@ public class LoginForm : Form
         }
         catch (Exception ex)
         {
-            FormUi.Error("Could not log in: " + ex.Message);
+            ThemedDialog.Show(this, "LOGIN ERROR",
+                "Could not log in: " + ex.Message,
+                Theme.Orange, "OK");
         }
     }
 

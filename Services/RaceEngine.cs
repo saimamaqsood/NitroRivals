@@ -1,12 +1,15 @@
-﻿
-using NitroRivals.Drivers;
+﻿using NitroRivals.Drivers;
 using NitroRivals.Models;
 
 namespace NitroRivals.Services;
 
 public class RaceEngine
 {
+    /// <summary>Seconds of protection after a car crash (so one crash = one life).</summary>
+    private const double InvincibleSeconds = 2.0;
+
     private readonly List<IDriver> _drivers;
+    private double _invincibleTimer;
 
     public RaceRequest Request { get; }
     public RaceContext Context { get; }
@@ -16,7 +19,19 @@ public class RaceEngine
     public double Elapsed { get; private set; }
     public bool IsCrashed { get; private set; }
     public const int MaxLives = 3;
-    public int Lives => Math.Max(0, MaxLives - Player.HurdlesHit);
+
+    /// <summary>How many lives were lost by hitting other racers.</summary>
+    public int CarCrashes { get; private set; }
+
+    /// <summary>True if the last life was lost to a racer (not a hurdle). Used by the Game Over message.</summary>
+    public bool OutOfLivesFromCar { get; private set; }
+
+    /// <summary>True while the player is protected after a crash (can be used to blink the car).</summary>
+    public bool IsInvincible => _invincibleTimer > 0;
+
+    /// <summary>Lives left = 3 minus hurdle hits minus racer crashes.</summary>
+    public int Lives => Math.Max(0, MaxLives - Player.HurdlesHit - CarCrashes);
+
     public bool IsFinished => Player.IsFinished || IsCrashed;
     public int CoinsCollected { get; private set; }
 
@@ -49,11 +64,12 @@ public class RaceEngine
             _drivers = drivers;
         }
 
-        // Start grid: player in lane 2 of 4.
+        // Start grid: player in lane 2 of 5.
         Player.SetLane(1);
 
         // Assign rival lanes only in modes that have AI.
-        int[] rivalLanes = { 0, 2, 3 };
+        // 4 rivals + 1 player = 5 cars, one per lane.
+        int[] rivalLanes = { 0, 2, 3, 4 };
         var rivals = _drivers.OfType<AiDriver>().ToList();
 
         for (int i = 0; i < rivals.Count; i++)
@@ -67,6 +83,9 @@ public class RaceEngine
         if (IsFinished) return;
 
         Elapsed += dt;
+
+        if (_invincibleTimer > 0)
+            _invincibleTimer -= dt;
 
         foreach (var hurdle in Context.Hurdles)
         {
@@ -115,6 +134,7 @@ public class RaceEngine
 
             if (Lives == 0)
             {
+                OutOfLivesFromCar = false;
                 IsCrashed = true;
             }
         }
@@ -173,6 +193,10 @@ public class RaceEngine
     {
         if (Player.IsJumping) return;
 
+        // Right after a crash the player is protected for a short time,
+        // otherwise one crash would eat all lives in a few frames.
+        if (_invincibleTimer > 0) return;
+
         // In Time Trial, _drivers contains only the player,
         // so there are no rival-car collisions.
         foreach (var other in _drivers)
@@ -182,7 +206,22 @@ public class RaceEngine
             if (other.Lane == Player.Lane &&
                 Math.Abs(other.Distance - Player.Distance) < 4.5)
             {
-                IsCrashed = true;
+                CarCrashes++;
+                _invincibleTimer = InvincibleSeconds;
+
+                if (Lives == 0)
+                {
+                    OutOfLivesFromCar = true;
+                    IsCrashed = true;
+                }
+                else
+                {
+                    // Bounce back behind the other car and lose some speed.
+                    Player.HoldBehind(
+                        other.Distance - 9,
+                        Math.Min(Player.Speed, other.Speed) * 0.5);
+                }
+
                 break;
             }
         }

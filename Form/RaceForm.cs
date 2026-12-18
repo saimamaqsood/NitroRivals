@@ -19,6 +19,37 @@ public class RaceForm : Form
     private static readonly Color[] RivalColors =
         { Color.DodgerBlue, Color.MediumSeaGreen, Color.MediumOrchid };
 
+    private static readonly Random Rng = new();
+
+    // Funny Game Over messages (one is picked at random each time).
+    private static readonly string[] HurdleReasons =
+    {
+        "Teeno lives khatam! Hurdles jeet gaye.",
+        "3 hurdles, 3 lives, 0 dimaagh!",
+        "Hurdles 3 . Better luck next time!"
+    };
+
+    private static readonly string[] HurdleJokes =
+    {
+        "(Hurdle ko dekha nahi ya dekh ke bhi takra gaye? 😂)",
+        "(Hurdle bola: \"Main yahin tha, bhai!\" 🚧)",
+        "(Brakes sirf decoration nahi hote! 😅)"
+    };
+
+    private static readonly string[] CarReasons =
+    {
+        "Teeno lives khatam! Racers se bohat takkar hui.",
+        "Aakhri life bhi racer ke naam ho gayi!",
+        "Game Over! Car ab scrap ban chuki hai."
+    };
+
+    private static readonly string[] CarJokes =
+    {
+        "(Paint isn't armor—brakes are a thing! 😂)",
+        "(Rival bola: \"Sorry, rasta mera tha!\" 🚗)",
+        "(Driving school dobara join karo! 😆)"
+    };
+
     private readonly RaceRequest _request;
     private readonly RaceEngine _engine;
     private readonly int _playerCarId;
@@ -269,16 +300,14 @@ public class RaceForm : Form
         _timer.Stop();
         SoundService.PlayHit();
 
-        bool hitHurdles = _request.Mode == RaceModes.TimeTrial &&
-                          _engine.Player.HurdlesHit >= RaceEngine.MaxLives;
+        // Last life lost to a hurdle or to another racer?
+        bool hitHurdles = !_engine.OutOfLivesFromCar;
 
-        string reason = hitHurdles
-            ? "You hit 3 hurdles and used all 3 lives."
-            : "Your car crashed into another racer.";
+        string[] reasons = hitHurdles ? HurdleReasons : CarReasons;
+        string[] jokes = hitHurdles ? HurdleJokes : CarJokes;
 
-        string jokeLine = hitHurdles
-            ? "(Hurdles: 3 — Brakes: 0. Classic! 😂)"
-            : "(Paint isn't armor—brakes are a thing! 😂)";
+        string reason = reasons[Rng.Next(reasons.Length)];
+        string jokeLine = jokes[Rng.Next(jokes.Length)];
 
         ShowCrashDialog(reason, jokeLine, _engine.CoinsCollected);
         Close();
