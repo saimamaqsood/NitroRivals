@@ -1,3 +1,4 @@
+using NitroRivals.Hurdles;
 using NitroRivals.Models;
 
 namespace NitroRivals.Drivers;
@@ -16,15 +17,35 @@ public abstract class DriverBase : IDriver
     private double _stunTimer;
     private double _stunMultiplier = 1.0;
     private int _lane = 1;
-    public void SetLane(int lane)
-    {
-        Lane = lane;
-    }
+    private double _jumpTimer;
+    private double _boostTimer;
+    private const double JumpTime = 1.1;
+
+    /// <summary>Used by the race engine to line cars up and keep them apart.</summary>
+    public void SetLane(int lane) => Lane = lane;
 
     public void HoldBehind(double distance, double speed)
     {
         Distance = Math.Max(0, distance);
-        Speed = Math.Max(0, speed);
+        Speed = Math.Min(Speed, speed);
+    }
+
+    public bool IsJumping => _jumpTimer > 0;
+    public bool IsBoosted => _boostTimer > 0;
+
+    // power-ups
+    private double _magnetTimer;
+    public int ShieldCharges { get; private set; }
+    public int ExtraLives { get; private set; }
+    public bool MagnetActive => _magnetTimer > 0;
+    public double MagnetSeconds => _magnetTimer;
+
+    /// <summary>0 on the ground, 1 at the top of a jump.</summary>
+    public double JumpHeight => IsJumping ? Math.Sin(Math.PI * (1 - _jumpTimer / JumpTime)) : 0;
+
+    public void Jump()
+    {
+        if (!IsJumping && Speed > 5) _jumpTimer = JumpTime;
     }
 
     protected DriverBase(string name, Vehicle vehicle)
@@ -58,6 +79,9 @@ public abstract class DriverBase : IDriver
     /// <summary>1.0 = perfect cornering.</summary>
     protected virtual double CornerSkill => 1.0;
 
+    /// <summary>1.0 = accelerator pressed.</summary>
+    protected virtual double Throttle => 1.0;
+
     protected abstract bool WantsNitro(double dt, RaceContext context);
 
     protected virtual void UpdateLane(double dt, RaceContext context) { }
@@ -71,6 +95,9 @@ public abstract class DriverBase : IDriver
             HitFlashTimer = Math.Max(0, HitFlashTimer - dt);
 
         UpdateLane(dt, context);
+        _jumpTimer = Math.Max(0, _jumpTimer - dt);
+        _boostTimer = Math.Max(0, _boostTimer - dt);
+        _magnetTimer = Math.Max(0, _magnetTimer - dt);
 
         // 1. Target speed from the car's stats
         double target = Vehicle.TopSpeed * SpeedFactor;
@@ -94,6 +121,9 @@ public abstract class DriverBase : IDriver
             target *= _stunMultiplier;
             _stunTimer = Math.Max(0, _stunTimer - dt);
         }
+
+        target *= Throttle;
+        if (IsBoosted) target *= 1.45;
 
         // 5. Accelerate or brake towards the target
         Speed = Speed < target
@@ -121,12 +151,44 @@ public abstract class DriverBase : IDriver
     {
         foreach (Hurdle h in context.Hurdles)
         {
-            if (_hitHurdles.Contains(h) || h.Lane != Lane) continue;
+            bool inTheWay = h switch
+            {
+                FanHurdle fan => !fan.IsOpen(Lane),
+                MovingHurdle moving => Math.Abs(moving.VisualLane - Lane) < 0.65,
+                _ => h.Lane == Lane
+            };
+            if (_hitHurdles.Contains(h) || !inTheWay) continue;
 
-            double startZone = h.Position - 1.5;
-            double endZone = h.Position + Hurdle.Length + 1.5;
+            double startZone = h.Position + 1.5;          // where it is drawn
+            double endZone = h.Position + 6.5;
             bool overlaps = Distance >= startZone && before <= endZone;
             if (!overlaps) continue;
+
+            if (IsJumping && h is not FanHurdle) continue;          // jumped over it
+            if (h is BoostPad)
+            {
+                _boostTimer = 2.5;
+                Speed += 12;
+                _hitHurdles.Add(h);
+                continue;
+            }
+
+            if (h is PickUp)
+            {
+                if (h is ShieldPickup) ShieldCharges = Math.Min(2, ShieldCharges + 1);
+                else if (h is MagnetPickup) _magnetTimer = 10;
+                else ExtraLives = Math.Min(2, ExtraLives + 1);
+                _hitHurdles.Add(h);
+                continue;
+            }
+
+            if (ShieldCharges > 0)                                  // the shield takes the hit
+            {
+                ShieldCharges--;
+                _hitHurdles.Add(h);
+                HitFlashTimer = 0.4;
+                continue;
+            }
 
             var effect = h.OnHit();                                 // polymorphic call
             _stunMultiplier = Math.Clamp(effect.SpeedMultiplier, 0.18, 0.60);
