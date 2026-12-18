@@ -39,7 +39,8 @@ public abstract class Hurdle
     }
 
     public abstract string Name { get; }
-        /// <summary>Moving hurdles override this. Fixed hurdles do nothing.</summary>
+
+    /// <summary>Moving hurdles override this. Fixed hurdles do nothing.</summary>
     public virtual void Update(double time) { }
 
     /// <summary>Effect applied to a driver who hits this hurdle.</summary>
