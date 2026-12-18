@@ -33,6 +33,13 @@ public abstract class DriverBase : IDriver
     public bool IsJumping => _jumpTimer > 0;
     public bool IsBoosted => _boostTimer > 0;
 
+    // power-ups
+    private double _magnetTimer;
+    public int ShieldCharges { get; private set; }
+    public int ExtraLives { get; private set; }
+    public bool MagnetActive => _magnetTimer > 0;
+    public double MagnetSeconds => _magnetTimer;
+
     /// <summary>0 on the ground, 1 at the top of a jump.</summary>
     public double JumpHeight => IsJumping ? Math.Sin(Math.PI * (1 - _jumpTimer / JumpTime)) : 0;
 
@@ -90,6 +97,7 @@ public abstract class DriverBase : IDriver
         UpdateLane(dt, context);
         _jumpTimer = Math.Max(0, _jumpTimer - dt);
         _boostTimer = Math.Max(0, _boostTimer - dt);
+        _magnetTimer = Math.Max(0, _magnetTimer - dt);
 
         // 1. Target speed from the car's stats
         double target = Vehicle.TopSpeed * SpeedFactor;
@@ -162,6 +170,23 @@ public abstract class DriverBase : IDriver
                 _boostTimer = 2.5;
                 Speed += 12;
                 _hitHurdles.Add(h);
+                continue;
+            }
+
+            if (h is PickUp)
+            {
+                if (h is ShieldPickup) ShieldCharges = Math.Min(2, ShieldCharges + 1);
+                else if (h is MagnetPickup) _magnetTimer = 10;
+                else ExtraLives = Math.Min(2, ExtraLives + 1);
+                _hitHurdles.Add(h);
+                continue;
+            }
+
+            if (ShieldCharges > 0)                                  // the shield takes the hit
+            {
+                ShieldCharges--;
+                _hitHurdles.Add(h);
+                HitFlashTimer = 0.4;
                 continue;
             }
 

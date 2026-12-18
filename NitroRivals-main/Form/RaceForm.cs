@@ -103,6 +103,11 @@ public class RaceForm : Form
             case Keys.M:
                 SoundService.IsMuted = !SoundService.IsMuted;
                 return true;
+            case Keys.D1: case Keys.NumPad1: _engine.Player.SetLimit(1); return true;
+            case Keys.D2: case Keys.NumPad2: _engine.Player.SetLimit(2); return true;
+            case Keys.D3: case Keys.NumPad3: _engine.Player.SetLimit(3); return true;
+            case Keys.D4: case Keys.NumPad4: _engine.Player.SetLimit(4); return true;
+            case Keys.D5: case Keys.NumPad5: _engine.Player.SetLimit(5); return true;
             case Keys.J:
                 _engine.Player.Jump();
                 return true;
@@ -688,16 +693,27 @@ public class RaceForm : Form
         g.FillRectangle(panel, size.Width - 200, 10, 190, 82);
         g.DrawString($"{p.Speed * 3.6:F0} km/h", HudTitle, white, size.Width - 188, 16);
         g.DrawString($"Set speed {p.SpeedSetting * 100:F0}%", HudText, gold, size.Width - 188, 44);
+        g.DrawString($"Top speed {p.SpeedCap * 100:F0}%  (keys 1-5)", HudSmall, white, size.Width - 188, 98);
+        string bonus = (p.ShieldCharges > 0 ? $"SHIELD x{p.ShieldCharges}  " : "")
+                     + (p.MagnetActive ? $"MAGNET {p.MagnetSeconds:F0}s  " : "")
+                     + (p.ExtraLives > 0 ? $"+{p.ExtraLives} LIFE" : "");
+        g.DrawString(bonus, HudText, gold, size.Width - 260, 120);
         float nitro = (float)Math.Clamp(p.NitroRemaining / Math.Max(0.01, p.Vehicle.NitroSeconds), 0, 1);
         g.FillRectangle(System.Drawing.Brushes.DeepSkyBlue, size.Width - 188, 72, 165 * nitro, 10);
 
         float barW = Math.Max(120, size.Width - 460), barX = (size.Width - barW) / 2f;
         g.FillRectangle(panel, barX, 18, barW, 16);
         g.FillRectangle(green, barX, 18, barW * (float)Math.Clamp(p.Distance / track.LengthMeters, 0, 1), 16);
+        foreach (var d in _engine.Drivers)   // little cars on the progress bar
+        {
+            float dx = barX + barW * (float)Math.Clamp(d.Distance / track.LengthMeters, 0, 1);
+            using var dot = new SolidBrush(ReferenceEquals(d, p) ? Color.DeepSkyBlue : Color.OrangeRed);
+            g.FillEllipse(dot, dx - 5, 21, 10, 10);
+        }
         if (p.HitFlashTimer > 0 && !string.IsNullOrWhiteSpace(p.LastHitHurdle))
             g.DrawString($"HIT: {p.LastHitHurdle}!", HudTitle, gold, barX, 42);
 
-        g.DrawString("Hold Up: drive   Down: brake / reverse   Left/Right: lane   J: jump   Space: nitro   P: pause   M: mute   Esc: quit",
+        g.DrawString("Hold Up: drive   Down: brake / reverse   Left/Right: lane   J: jump   1-5: top speed   Space: nitro   P: pause   M: mute   Esc: quit",
             HudSmall, white, 12, size.Height - 24);
     }
 

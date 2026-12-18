@@ -15,7 +15,7 @@ public class RaceEngine
     public double Elapsed { get; private set; }
     public bool IsCrashed { get; private set; }
     public const int MaxLives = 3;
-    public int Lives => Math.Max(0, MaxLives - Player.HurdlesHit);
+    public int Lives => Math.Max(0, MaxLives + Player.ExtraLives - Player.HurdlesHit);
     public bool IsFinished => Player.IsFinished || IsCrashed;
     public int CoinsCollected { get; private set; }
 
@@ -131,7 +131,8 @@ public class RaceEngine
         foreach (var coin in Context.Coins)
         {
             if (coin.IsCollected) continue;
-            if (coin.Lane == Player.Lane && Math.Abs(coin.Distance - Player.Distance) < 2.2)
+            if ((coin.Lane == Player.Lane && Math.Abs(coin.Distance - Player.Distance) < 2.2)
+                || (Player.MagnetActive && Math.Abs(coin.Distance - Player.Distance) < 14))
             {
                 coin.IsCollected = true;
                 CoinsCollected += coin.Value;

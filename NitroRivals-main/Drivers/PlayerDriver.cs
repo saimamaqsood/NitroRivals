@@ -18,7 +18,12 @@ public class PlayerDriver : DriverBase
 
     public void ChangeSpeed(double delta) => SpeedSetting = Math.Clamp(SpeedSetting + delta, 0.0, 1.0);
 
-    protected override double Throttle => SpeedSetting;
+    /// <summary>Highest speed you allow yourself, set with keys 1 to 5.</summary>
+    public double SpeedCap { get; private set; } = 1.0;
+
+    public void SetLimit(int key) => SpeedCap = new[] { 0.4, 0.55, 0.7, 0.85, 1.0 }[Math.Clamp(key, 1, 5) - 1];
+
+    protected override double Throttle => Math.Min(SpeedSetting, SpeedCap);
 
     /// <summary>-1 = left lane, +1 = right lane.</summary>
     public void MoveLane(int delta) => Lane = Lane + delta;
