@@ -10,39 +10,32 @@ public static class HurdleSpawner
     {
         rng ??= new Random();
         var hurdles = new List<Hurdle>();
-        int toughCount = (int)((track.LengthMeters - 280) / 45);   // one after another, about every 45 m
-        if (toughCount <= 0) return hurdles;
+        double margin = Math.Min(140, track.LengthMeters * 0.2);
+        double span = track.LengthMeters - 2 * margin;
+        int difficulty = Math.Clamp(levelNumber, 1, 10);
+        double minSpacing = 85 - 5 * difficulty;
+        int count = Math.Clamp(hurdleCount, 0, (int)(span / minSpacing));
 
-        double start = 140;
-        double end = track.LengthMeters - 140;
-        double span = end - start;
-
-        for (int i = 0; i < toughCount; i++)
+        for (int i = 0; i < count; i++)
         {
-            // hurdles get closer together towards the finish
-            double position = start + span * Math.Pow((i + rng.NextDouble() * 0.15) / toughCount, 0.9);
+            double position = margin + span * (i + 0.35 + rng.NextDouble() * 0.3) / count;
             int lane = rng.Next(Track.LaneCount);
             double part = position / track.LengthMeters;
-            bool footballs = part > 0.25 && part < 0.36;   // only one football zone
-
-            if (footballs)          // many balls close together: weave between them
-            {
-                for (int k = 0; k < 5; k++)
-                    hurdles.Add(new BallHurdle(position + k * 8, (lane + k) % Track.LaneCount, k % 2 == 0));
-            }
-            else if (part > 0.46 && part < 0.64)    // a few giant cutters in the tunnel
-            {
-                if (i % 2 == 0) hurdles.Add(new FanHurdle(position, lane));
-            }
+            if (i % 6 == 2)
+                hurdles.Add(new BoostPad(position, lane));
+            else if (difficulty >= 4 && part is > 0.25 and < 0.38)
+                hurdles.Add(new BallHurdle(position, lane, i % 2 == 0));
+            else if (difficulty >= 7 && part is > 0.46 and < 0.64)
+                hurdles.Add(new FanHurdle(position, lane));
             else
-                hurdles.Add(CreateRandom(levelNumber + 2, position, lane, rng));
+                hurdles.Add(CreateRandom(difficulty, position, lane, rng));
         }
         return hurdles;
     }
 
     private static Hurdle CreateRandom(int level, double position, int lane, Random rng)
     {
-        int types = 8;   // har level par moving hurdles bhi
+        int types = level <= 3 ? 3 : level <= 6 ? 5 : 7;
 
         return rng.Next(types) switch
         {
@@ -53,7 +46,6 @@ public static class HurdleSpawner
             4 => new SlidingBarrier(position, lane),
             5 => new TruckHurdle(position, lane),
             6 => new LaserGate(position, lane),
-            7 => new BoostPad(position, lane),
             _ => new TyreHurdle(position, lane)
         };
     }

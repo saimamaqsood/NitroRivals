@@ -20,13 +20,13 @@ public class GarageRepository
                 COALESCE(CAST(v.TopSpeed AS FLOAT), 120.0)       AS BaseSpeed,
                 COALESCE(CAST(v.Handling AS FLOAT), 70.0)        AS BaseHandling,
                 COALESCE(CAST(v.NitroCapacity AS FLOAT), 50.0)   AS BaseNitro,
-                COALESCE(pv.UpgradeLevel, 0)                     AS EngineLevel,
-                COALESCE(pv.UpgradeLevel, 0)                     AS TireLevel,
-                COALESCE(pv.UpgradeLevel, 0)                     AS NitroLevel,
+                pv.EngineLevel,
+                pv.TireLevel,
+                pv.NitroLevel,
                 CAST(COALESCE(pv.IsEquipped, 0) AS BIT)          AS IsEquipped,
-                (COALESCE(pv.UpgradeLevel, 0) + 1) * 100         AS EngineCost,
-                (COALESCE(pv.UpgradeLevel, 0) + 1) * 100         AS TireCost,
-                (COALESCE(pv.UpgradeLevel, 0) + 1) * 100         AS NitroCost
+                (pv.EngineLevel + 1) * 100                      AS EngineCost,
+                (pv.TireLevel + 1) * 100                        AS TireCost,
+                (pv.NitroLevel + 1) * 100                       AS NitroCost
             FROM PlayerVehicles pv
             INNER JOIN Vehicles v ON pv.VehicleId = v.VehicleId
             WHERE pv.PlayerId = @PlayerId", conn);
@@ -102,7 +102,7 @@ public class GarageRepository
 
             using var coinsCmd = new SqlCommand(@"
                 SELECT COALESCE(Coins, 0)
-                FROM Players
+                FROM Players WITH (UPDLOCK)
                 WHERE PlayerId = @PlayerId", conn, tx);
             coinsCmd.Parameters.AddWithValue("@PlayerId", playerId);
             object? coinsObj = coinsCmd.ExecuteScalar();
@@ -141,14 +141,16 @@ public class GarageRepository
     {
         using var conn = DbHelper.GetConnection();
         conn.Open();
-        using var resetCmd = new SqlCommand("UPDATE PlayerVehicles SET IsEquipped = 0 WHERE PlayerId = @PlayerId", conn);
-        resetCmd.Parameters.AddWithValue("@PlayerId", playerId);
-        resetCmd.ExecuteNonQuery();
-
         using var equipCmd = new SqlCommand(@"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            DECLARE @Player INT = (SELECT PlayerId FROM Players WITH (UPDLOCK) WHERE PlayerId = @PlayerId);
+            IF NOT EXISTS (SELECT 1 FROM PlayerVehicles WHERE PlayerId = @PlayerId AND PlayerVehicleId = @Id)
+                THROW 50031, 'This car is no longer in your garage.', 1;
             UPDATE PlayerVehicles
-            SET IsEquipped = 1
-            WHERE PlayerVehicleId = @Id AND PlayerId = @PlayerId", conn);
+            SET IsEquipped = CASE WHEN PlayerVehicleId = @Id THEN 1 ELSE 0 END
+            WHERE PlayerId = @PlayerId;
+            COMMIT TRANSACTION;", conn);
         equipCmd.Parameters.AddWithValue("@Id", playerCarId);
         equipCmd.Parameters.AddWithValue("@PlayerId", playerId);
         equipCmd.ExecuteNonQuery();
@@ -156,14 +158,33 @@ public class GarageRepository
 
     public void UpgradeCar(int playerId, int playerCarId, string part)
     {
+        string column = part switch
+        {
+            "Engine" => "EngineLevel",
+            "Tire" => "TireLevel",
+            "Nitro" => "NitroLevel",
+            _ => throw new ArgumentException("Unknown upgrade part.", nameof(part))
+        };
         using var conn = DbHelper.GetConnection();
         conn.Open();
-        using var cmd = new SqlCommand(@"
+        using var cmd = new SqlCommand($@"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            DECLARE @Balance INT = (SELECT Coins FROM Players WITH (UPDLOCK) WHERE PlayerId = @PlayerId);
+            DECLARE @Level INT = (SELECT {column} FROM PlayerVehicles
+                WHERE PlayerVehicleId = @Id AND PlayerId = @PlayerId);
+            IF @Level IS NULL THROW 50031, 'This car is no longer in your garage.', 1;
+            IF @Level >= @Max THROW 50032, 'This upgrade is already at the maximum level.', 1;
+            DECLARE @Cost INT = (@Level + 1) * 100;
+            IF @Balance IS NULL OR @Balance < @Cost THROW 50033, 'You do not have enough coins.', 1;
             UPDATE PlayerVehicles
-            SET UpgradeLevel = COALESCE(UpgradeLevel, 0) + 1
-            WHERE PlayerVehicleId = @Id AND PlayerId = @PlayerId", conn);
+            SET {column} = @Level + 1
+            WHERE PlayerVehicleId = @Id AND PlayerId = @PlayerId;
+            UPDATE Players SET Coins = Coins - @Cost WHERE PlayerId = @PlayerId;
+            COMMIT TRANSACTION;", conn);
         cmd.Parameters.AddWithValue("@Id", playerCarId);
         cmd.Parameters.AddWithValue("@PlayerId", playerId);
+        cmd.Parameters.AddWithValue("@Max", NitroRivals.Models.Vehicle.MaxUpgradeLevel);
         cmd.ExecuteNonQuery();
     }
 
@@ -172,8 +193,22 @@ public class GarageRepository
         using var conn = DbHelper.GetConnection();
         conn.Open();
         using var cmd = new SqlCommand(@"
-            DELETE FROM PlayerVehicles
-            WHERE PlayerVehicleId = @Id AND PlayerId = @PlayerId", conn);
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            DECLARE @Player INT = (SELECT PlayerId FROM Players WITH (UPDLOCK) WHERE PlayerId = @PlayerId);
+            IF (SELECT COUNT(*) FROM PlayerVehicles WHERE PlayerId = @PlayerId) <= 1
+                THROW 50034, 'You cannot sell your last car.', 1;
+            DECLARE @Refund INT, @WasEquipped BIT;
+            SELECT @Refund = v.UnlockPriceCoins / 2, @WasEquipped = pv.IsEquipped
+            FROM PlayerVehicles pv JOIN Vehicles v ON v.VehicleId = pv.VehicleId
+            WHERE pv.PlayerVehicleId = @Id AND pv.PlayerId = @PlayerId;
+            IF @Refund IS NULL THROW 50031, 'This car is no longer in your garage.', 1;
+            DELETE FROM PlayerVehicles WHERE PlayerVehicleId = @Id AND PlayerId = @PlayerId;
+            UPDATE Players SET Coins = Coins + @Refund WHERE PlayerId = @PlayerId;
+            IF @WasEquipped = 1
+                UPDATE PlayerVehicles SET IsEquipped = 1
+                WHERE PlayerVehicleId = (SELECT MIN(PlayerVehicleId) FROM PlayerVehicles WHERE PlayerId = @PlayerId);
+            COMMIT TRANSACTION;", conn);
         cmd.Parameters.AddWithValue("@Id", playerCarId);
         cmd.Parameters.AddWithValue("@PlayerId", playerId);
         cmd.ExecuteNonQuery();

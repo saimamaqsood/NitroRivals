@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using NitroRivals.Drivers;
@@ -25,7 +25,6 @@ public class RaceForm : Form
     private readonly RaceCanvas _canvas;
     private readonly System.Windows.Forms.Timer _timer;
     private readonly Stopwatch _clock = new();
-    private readonly List<(double dist, int lane, double timeLeft)> _coinPopups = new();
 
     private double _lastTime;
     private double _countdown = 3.5;
@@ -37,7 +36,10 @@ public class RaceForm : Form
     private Size _normalSize = new(1020, 720);
     private int _lastHurdlesHit;
     private int _lastCoinsCollected;
+    private int _coinDelta;
+    private double _coinFeedbackTime;
     private int _throttleDirection; // -1 = slow/brake, 0 = normal, +1 = accelerate
+    private bool _retry;
 
     /// <summary>Result of sp_SaveRaceResult, or null if the race was abandoned or crashed.</summary>
     public DataRow? Outcome { get; private set; }
@@ -45,21 +47,26 @@ public class RaceForm : Form
     /// <summary>Builds and shows the race. Returns the saved result, or null.</summary>
     public static DataRow? Launch(IWin32Window owner, RaceRequest request)
     {
-        RaceEngine engine;
-        int carId;
-        try
+        DataRow? lastFinish = null;
+        while (true)
         {
-            engine = RaceSetup.Build(request, out carId);
-        }
-        catch (Exception ex)
-        {
-            FormUi.Error("Could not start the race: " + ex.Message);
-            return null;
-        }
+            RaceEngine engine;
+            int carId;
+            try
+            {
+                engine = RaceSetup.Build(request, out carId);
+            }
+            catch (Exception ex)
+            {
+                FormUi.Error("Could not start the race: " + ex.Message);
+                return lastFinish;
+            }
 
-        using var form = new RaceForm(request, engine, carId);
-        form.ShowDialog(owner);
-        return form.Outcome;
+            using var form = new RaceForm(request, engine, carId);
+            form.ShowDialog(owner);
+            lastFinish = form.Outcome ?? lastFinish;
+            if (!form._retry) return lastFinish;
+        }
     }
 
     private RaceForm(RaceRequest request, RaceEngine engine, int playerCarId)
@@ -84,9 +91,18 @@ public class RaceForm : Form
         _timer.Tick += OnTick;
 
         Shown += (s, e) => { _clock.Start(); _timer.Start(); };
+        Deactivate += (_, _) =>
+        {
+            if (!_clock.IsRunning || _saved) return;
+            _isPaused = true;
+            SetThrottle(0);
+            _engine.Player.NitroPressed = false;
+            _canvas.Invalidate();
+        };
         FormClosing += (s, e) =>
         {
             _timer.Stop();
+            _timer.Dispose();
             SetThrottle(0);
             _engine.Player.NitroPressed = false;
         };
@@ -145,7 +161,7 @@ public class RaceForm : Form
                 if (!_isPaused) SetThrottle(-1);
                 return true;
             case Keys.Space:
-                if (!_isPaused)
+                if (!_isPaused && !_engine.Player.NitroPressed && _engine.Player.NitroRemaining > 0)
                 {
                     _engine.Player.NitroPressed = true;
                     SoundService.PlayNitro();
@@ -156,17 +172,16 @@ public class RaceForm : Form
                 return true;
             case Keys.P:
             case Keys.Escape:
-                if (_countdown <= 0 && !_engine.IsFinished && !_saved)
+                if (!_engine.IsFinished && !_saved)
                 {
                     _isPaused = !_isPaused;
                     SetThrottle(0);
                     _engine.Player.NitroPressed = false;
                     _canvas.Invalidate();
                 }
-                else
-                {
-                    Close();
-                }
+                return true;
+            case Keys.Q when _isPaused:
+                Close();
                 return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);
@@ -176,7 +191,7 @@ public class RaceForm : Form
     private void OnTick(object? sender, EventArgs e)
     {
         double now = _clock.Elapsed.TotalSeconds;
-        double dt = Math.Min(now - _lastTime, 0.05);
+        double dt = Math.Min(now - _lastTime, 0.25);
         _lastTime = now;
 
         if (_isPaused)
@@ -184,11 +199,20 @@ public class RaceForm : Form
             _canvas.Invalidate();
             return;
         }
+        _coinFeedbackTime = Math.Max(0, _coinFeedbackTime - dt);
 
         if (_countdown > 0)
-            _countdown -= dt;
-        else if (!_engine.IsFinished)
-            _engine.Tick(dt);
+        {
+            double countdownStep = Math.Min(dt, _countdown);
+            _countdown -= countdownStep;
+            dt -= countdownStep;
+        }
+        while (dt > 0 && !_engine.IsFinished)
+        {
+            double step = Math.Min(dt, 1.0 / 60.0);
+            _engine.Tick(step);
+            dt -= step;
+        }
 
         if (_engine.Player.HurdlesHit > _lastHurdlesHit)
         {
@@ -196,20 +220,11 @@ public class RaceForm : Form
             SoundService.PlayHit();
         }
 
-        if (_engine.CoinsCollected > _lastCoinsCollected)
+        if (_engine.CoinsCollected != _lastCoinsCollected)
         {
+            _coinDelta = _engine.CoinsCollected - _lastCoinsCollected;
+            _coinFeedbackTime = 0.9;
             _lastCoinsCollected = _engine.CoinsCollected;
-            _coinPopups.Add((_engine.Player.Distance + 2.0, _engine.Player.Lane, 0.75));
-        }
-
-        for (int i = _coinPopups.Count - 1; i >= 0; i--)
-        {
-            var item = _coinPopups[i];
-            double nextTime = item.timeLeft - dt;
-            if (nextTime <= 0)
-                _coinPopups.RemoveAt(i);
-            else
-                _coinPopups[i] = (item.dist + dt * 12.0, item.lane, nextTime);
         }
 
         _canvas.Invalidate();
@@ -237,22 +252,42 @@ public class RaceForm : Form
 
             int collected = _engine.CoinsCollected;
             int totalEarned = Convert.ToInt32(Outcome["CoinsEarned"]);
-            int positionReward = Math.Max(0, totalEarned - collected);
-
             string text = _request.Mode == RaceModes.TimeTrial
                 ? $"Time: {time:F2} s"
                 : $"You finished {Ordinal(position)} in {time:F2} s";
 
             text += $"\n\nCoins collected in race: +{collected}";
-            text += $"\nPosition reward: +{positionReward}";
+            text += $"\nFinish reward: +{Outcome["FinishReward"]}";
+            if ((int)Outcome["LevelReward"] > 0)
+                text += $"\nLevel bonus: +{Outcome["LevelReward"]}";
+            if ((int)Outcome["CupPrize"] > 0)
+                text += $"\nChampionship prize: +{Outcome["CupPrize"]}";
             text += $"\nTotal coins added: +{totalEarned}";
-            text += _request.Mode == RaceModes.Cup
-                ? $"\nCup points: +{Outcome["PointsEarned"]}"
-                : $"\nRank points: +{Outcome["PointsEarned"]}  ({Outcome["RankTier"]})";
+
+            if (_request.Mode == RaceModes.TimeTrial)
+            {
+                int best = (int)Outcome["BestTimeMs"];
+                _request.PersonalBestMs = best;
+                text += $"\n\n{((bool)Outcome["PersonalRecord"] ? "New personal best" : "Personal best")}: {best / 1000.0:F2} s";
+            }
+            else if (_request.Mode == RaceModes.Cup)
+            {
+                text += $"\nCup points: +{Outcome["PointsEarned"]}";
+                if ((bool)Outcome["CupCompleted"]) text += "\nCup complete!";
+            }
+            else
+            {
+                text += $"\nRank points: +{Outcome["PointsEarned"]}  ({Outcome["RankTier"]})";
+                if (_request.Mode == RaceModes.Level)
+                    text += $"\nLevel score: {Outcome["Score"]} / {Outcome["TargetScore"]}";
+            }
             if ((bool)Outcome["UnlockedNextLevel"])
                 text += "\n\nNext level unlocked!";
 
-            FormUi.Info(text);
+            if (_request.Mode is RaceModes.TimeTrial or RaceModes.QuickRace)
+                _retry = ThemedDialog.Retry(this, "Race Results", text, Theme.Cyan);
+            else
+                ThemedDialog.Show(this, "Race Results", text, Theme.Cyan, "Continue");
         }
         catch (Exception ex)
         {
@@ -269,116 +304,10 @@ public class RaceForm : Form
         _timer.Stop();
         SoundService.PlayHit();
 
-        bool hitHurdles = _request.Mode == RaceModes.TimeTrial &&
-                          _engine.Player.HurdlesHit >= RaceEngine.MaxLives;
-
-        string reason = hitHurdles
-            ? "You hit 3 hurdles and used all 3 lives."
-            : "Your car crashed into another racer.";
-
-        string jokeLine = hitHurdles
-            ? "(Hurdles: 3 — Brakes: 0. Classic! 😂)"
-            : "(Paint isn't armor—brakes are a thing! 😂)";
-
-        ShowCrashDialog(reason, jokeLine, _engine.CoinsCollected);
+        string reason = _engine.CrashReason ?? "The car lost its last life.";
+        _retry = ThemedDialog.Retry(this, "Race Over",
+            $"{reason}\n\nCoins picked up: {_engine.CoinsCollected}\nFinish a race to bank your coins.", Theme.Pink);
         Close();
-    }
-
-    private void ShowCrashDialog(string reason, string jokeLine, int coinsCollected)
-    {
-        using var dlg = new Form();
-        FormUi.Setup(dlg, "Nitro Rivals", 480, 232);
-        dlg.BackColor = Theme.Background;
-        dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
-        dlg.MaximizeBox = false;
-        dlg.MinimizeBox = false;
-        Theme.AddStripe(dlg);
-
-        var card = FormUi.AddRoundedCard(
-            dlg,
-            x: 18,
-            y: 14,
-            width: 444,
-            height: 142,
-            radius: 14,
-            fill: Theme.CardSurface,
-            border: Theme.Pink);
-
-        var lblTitle = new Label
-        {
-            Text = "💥 BONK! GAME OVER 💥",
-            ForeColor = Theme.Pink,
-            BackColor = Color.Transparent,
-            Font = new Font("Segoe UI", 14f, FontStyle.Bold),
-            Location = new Point(16, 12),
-            Size = new Size(412, 30),
-            TextAlign = ContentAlignment.MiddleCenter
-        };
-        card.Controls.Add(lblTitle);
-
-        var lblReason = new Label
-        {
-            Text = $"{reason}  🚗💨💥",
-            ForeColor = Theme.Orange,
-            BackColor = Color.Transparent,
-            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
-            Location = new Point(16, 46),
-            Size = new Size(412, 22),
-            TextAlign = ContentAlignment.MiddleCenter
-        };
-        card.Controls.Add(lblReason);
-
-        var lblJoke = new Label
-        {
-            Text = jokeLine,
-            ForeColor = Theme.Cyan,
-            BackColor = Color.Transparent,
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold | FontStyle.Italic),
-            Location = new Point(16, 70),
-            Size = new Size(412, 22),
-            TextAlign = ContentAlignment.MiddleCenter
-        };
-        card.Controls.Add(lblJoke);
-
-        var coinsPanel = new Panel
-        {
-            Location = new Point(16, 100),
-            Size = new Size(412, 30),
-            BackColor = Color.Transparent
-        };
-
-        var lblCoinsText = new Label
-        {
-            Text = "🪙 Coins collected in race:",
-            ForeColor = Color.FromArgb(216, 180, 254),
-            BackColor = Color.Transparent,
-            Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
-            AutoSize = true,
-            Location = new Point(66, 4)
-        };
-
-        var lblCoinsValue = new Label
-        {
-            Text = $" {coinsCollected} 💰",
-            ForeColor = Theme.Lime,
-            BackColor = Color.Transparent,
-            Font = new Font("Segoe UI", 12f, FontStyle.Bold),
-            AutoSize = true,
-            Location = new Point(lblCoinsText.Left + lblCoinsText.PreferredWidth, 2)
-        };
-
-        coinsPanel.Controls.Add(lblCoinsText);
-        coinsPanel.Controls.Add(lblCoinsValue);
-        card.Controls.Add(coinsPanel);
-
-        var btnOk = FormUi.AddButton(dlg, "OK    [ENTER]", 140, 170, 200, height: 38);
-        Theme.StyleButton(btnOk, Theme.Pink, Theme.Text, Color.FromArgb(255, 115, 140));
-        btnOk.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
-        btnOk.Click += (_, _) => dlg.Close();
-        dlg.AcceptButton = btnOk;
-        dlg.CancelButton = btnOk;
-
-        dlg.ShowDialog(this);
     }
 
     private static string Ordinal(int n) => n switch
@@ -416,7 +345,7 @@ public class RaceForm : Form
             g.FillRectangle(dim, 0, 0, viewW, viewH);
 
             string pauseTitle = "PAUSED";
-            string pauseHint = "Press P or Esc to Resume";
+            string pauseHint = "P / Esc to resume  |  Q to quit";
             SizeF tSize = g.MeasureString(pauseTitle, HudTitle);
             SizeF hSize = g.MeasureString(pauseHint, HudText);
 
@@ -461,9 +390,21 @@ public class RaceForm : Form
             y += 28f;
         }
         g.DrawString($"Time        {_engine.Elapsed:F1} s", HudText, System.Drawing.Brushes.White, left, y); y += 28f;
-        g.DrawString($"Coins       {Session.Coins + _engine.CoinsCollected}", HudText, goldBrush, left, y); y += 28f;
+        if (_request.Mode == RaceModes.TimeTrial && _request.PersonalBestMs is int best)
+        {
+            double expected = best / 1000.0 * p.Distance / track.LengthMeters;
+            double gap = _engine.Elapsed - expected;
+            g.DrawString($"PB pace    {gap:+0.0;-0.0;0.0} s", HudSmall, mutedBrush, left, y);
+            y += 22f;
+        }
+        g.DrawString($"Race coins  {_engine.CoinsCollected:N0}", HudText, goldBrush, left, y);
+        if (_coinFeedbackTime > 0)
+            g.DrawString($"{_coinDelta:+#;-#;0}", HudText, _coinDelta > 0 ? goldBrush : hitBrush, left + 146, y);
+        y += 23f;
+        g.DrawString($"Wallet      {Session.Coins:N0}", HudSmall, mutedBrush, left, y); y += 23f;
         g.DrawString($"Hurdles Hit {p.HurdlesHit}", HudText, System.Drawing.Brushes.White, left, y); y += 28f;
-        g.DrawString($"Lives       {_engine.Lives} / {RaceEngine.MaxLives}", HudText, System.Drawing.Brushes.White, left, y); y += 28f;
+        string lives = _engine.Lives == 1 ? "Last life!" : $"Lives       {_engine.Lives} / {RaceEngine.MaxLives}";
+        g.DrawString(lives, HudText, _engine.Lives == 1 ? hitBrush : System.Drawing.Brushes.White, left, y); y += 28f;
 
         string throttleState = _throttleDirection > 0 ? "ACCEL (+)"
             : _throttleDirection < 0 ? "BRAKE (-)" : "CRUISE";
@@ -472,6 +413,16 @@ public class RaceForm : Form
         if (p.HitFlashTimer > 0 && !string.IsNullOrWhiteSpace(p.LastHitHurdle))
         {
             g.DrawString($"HIT: {p.LastHitHurdle}!", HudSmall, hitBrush, left, y);
+            y += 22f;
+        }
+        else if (_engine.ContactFlash > 0)
+        {
+            g.DrawString("Rival contact", HudSmall, hitBrush, left, y);
+            y += 22f;
+        }
+        else if (p.PadBoostTimer > 0)
+        {
+            g.DrawString("Boost pad active", HudSmall, cyanBrush, left, y);
             y += 22f;
         }
 

@@ -397,10 +397,12 @@ public class RaceSetupForm : Form
             return;
 
         DataRow t = _tracks[_cmbTrack.SelectedIndex];
+        int corners = t.Field<int>("CornerCount");
+        string cornerText = $"{corners} {(corners == 1 ? "corner" : "corners")}";
 
         _lblTrackInfo.Text =
             $"{t["LengthMeters"]} m  |  " +
-            $"{t["CornerCount"]} corners  |  " +
+            $"{cornerText}  |  " +
             $"{t["SurfaceType"]}";
 
         if (_mode == RaceModes.TimeTrial)
@@ -416,7 +418,7 @@ public class RaceSetupForm : Form
             {
                 _lblTrackDistance.Text =
                     $"{t["LengthMeters"]} METERS  |  " +
-                    $"{t["CornerCount"]} CORNERS  |  " +
+                    $"{cornerText.ToUpperInvariant()}  |  " +
                     $"{t["SurfaceType"]}";
             }
         }
@@ -446,11 +448,23 @@ public class RaceSetupForm : Form
             TrackName = (string)t["TrackName"],
             LengthMeters = length,
             CornerCount = (int)t["CornerCount"],
-            HurdleCount = (int)(length / 250),
+            HurdleCount = Math.Max(0, (int)t["HurdleCount"] + (_mode == RaceModes.TimeTrial ? 0 : difficulty - 5)),
             AiDifficulty = difficulty,
             LevelNumber = difficulty
         };
 
+        if (_mode == RaceModes.TimeTrial)
+        {
+            try
+            {
+                request.PersonalBestMs = new RaceRepository().GetTimeTrialBest(Session.Id, request.TrackId);
+            }
+            catch (Exception ex)
+            {
+                FormUi.Error("Could not load your personal best: " + ex.Message);
+                return;
+            }
+        }
         RaceForm.Launch(this, request);
     }
 }

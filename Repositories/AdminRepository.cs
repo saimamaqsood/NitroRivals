@@ -11,12 +11,15 @@ public class AdminRepository
         conn.Open();
         using var cmd = new SqlCommand(@"
             SELECT
-                (SELECT COUNT(*) FROM RaceSessions) AS RacesToday,
-                (SELECT COUNT(*) FROM RaceSessions) AS TotalRaces,
-                CAST(100.0 AS FLOAT) AS WinRatePercent,
-                COALESCE((SELECT TOP 1 CarName FROM Vehicles ORDER BY VehicleId), N'Street Spark') AS MostUsedCar,
-                CAST(0.0 AS FLOAT) AS CupCompletionPercent,
-                (SELECT COUNT(*) FROM Players) AS VerifiedPlayers,
+                (SELECT COUNT(*) FROM RaceResults WHERE PlayedAt >= CAST(SYSUTCDATETIME() AS DATE)) AS RacesToday,
+                (SELECT COUNT(*) FROM RaceResults) AS TotalRaces,
+                COALESCE((SELECT AVG(CASE WHEN Position = 1 THEN 100.0 ELSE 0.0 END)
+                    FROM RaceResults WHERE Mode <> N'TimeTrial'), 0) AS WinRatePercent,
+                COALESCE((SELECT TOP 1 v.VehicleName FROM RaceResults r JOIN Vehicles v ON v.VehicleId = r.VehicleId
+                    GROUP BY v.VehicleId, v.VehicleName ORDER BY COUNT(*) DESC, v.VehicleId), N'No races') AS MostUsedCar,
+                COALESCE((SELECT AVG(CASE WHEN CompletedRounds >= 3 THEN 100.0 ELSE 0.0 END)
+                    FROM CupStandings), 0) AS CupCompletionPercent,
+                (SELECT COUNT(*) FROM Players WHERE IsVerified = 1) AS VerifiedPlayers,
                 COALESCE((SELECT SUM(Coins) FROM Players), 0) AS CoinsInCirculation;", conn);
         using var adapter = new SqlDataAdapter(cmd);
         var dt = new DataTable();
@@ -39,11 +42,9 @@ public class AdminRepository
 
     public DataTable GetRacesPerDay()
     {
-        var dt = new DataTable();
-        dt.Columns.Add("Day", typeof(string));
-        dt.Columns.Add("Races", typeof(int));
-        dt.Rows.Add(DateTime.Today.ToString("yyyy-MM-dd"), 1);
-        return dt;
+        return DbHelper.ExecuteTable(@"
+            SELECT TOP 14 CAST(PlayedAt AS DATE) AS Day, COUNT(*) AS Races
+            FROM RaceResults GROUP BY CAST(PlayedAt AS DATE) ORDER BY Day DESC;");
     }
 
     public DataTable GetAvgTimeByTrack()
@@ -52,10 +53,11 @@ public class AdminRepository
         conn.Open();
         using var cmd = new SqlCommand(@"
             SELECT
-                TrackName,
-                CAST(COALESCE(TrackLengthMeters, 1500) / 60.0 AS DECIMAL(10, 2)) AS AvgTimeSec
-            FROM Tracks
-            ORDER BY TrackId;", conn);
+                t.TrackName,
+                CAST(AVG(r.TimeMs / 1000.0) AS DECIMAL(10, 2)) AS AvgTimeSec
+            FROM RaceResults r JOIN Tracks t ON t.TrackId = r.TrackId
+            GROUP BY t.TrackId, t.TrackName
+            ORDER BY t.TrackId;", conn);
         using var adapter = new SqlDataAdapter(cmd);
         var dt = new DataTable();
         adapter.Fill(dt);

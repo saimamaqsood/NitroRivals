@@ -1,4 +1,3 @@
-using System.Drawing.Drawing2D;
 using NitroRivals.Services;
 
 namespace NitroRivals.Forms;
@@ -9,129 +8,73 @@ public class LoginForm : Form
     private readonly TextBox _txtPass;
     private readonly Button _btnTogglePass;
     private readonly Button _btnLogin;
+    private readonly Panel _card;
     private readonly AuthService _auth = new();
 
     private bool _showPass;
-    private bool _userFocused;
-    private bool _passFocused;
 
     public LoginForm()
     {
-        FormUi.Setup(this, "Nitro Rivals - Login", 440, 480);
-        DoubleBuffered = true;
+        FormUi.Setup(this, "Nitro Rivals - Login", 480, 450);
         BackColor = Theme.Background;
         Theme.AddStripe(this);
 
-        // Centered Logo Header: » NITRO RIVALS «
-        var chevronLeft = FormUi.AddLabel(this, "»", 58, 28, 22f, true);
-        chevronLeft.ForeColor = Theme.Cyan;
-
-        var h1 = FormUi.AddLabel(this, "NITRO", 84, 28, 22f, true);
-        h1.ForeColor = Theme.Cyan;
-
-        var h2 = FormUi.AddLabel(this, "RIVALS", 84 + h1.PreferredWidth + 4, 28, 22f, true);
-        h2.ForeColor = Theme.Orange;
-
-        var chevronRight = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 28, 22f, true);
-        chevronRight.ForeColor = Theme.Orange;
-
-        var tagline = FormUi.AddLabel(this, "Race. Upgrade. Win.", 142, 72, 10.5f, muted: true);
-        tagline.Font = new Font(tagline.Font, FontStyle.Italic);
-
-        // Main Rounded Card Panel
-        var card = new Panel
+        _card = new Panel
         {
-            Location = new Point(36, 108),
-            Size = new Size(368, 320),
+            Size = new Size(480, 450),
             BackColor = Color.Transparent
         };
-        card.Paint += (s, e) =>
-        {
-            DrawRoundedBox(e.Graphics, card.ClientRectangle, 14,
-                Color.FromArgb(17, 28, 45),
-                Color.FromArgb(45, 34, 211, 238));
-        };
-        Controls.Add(card);
+        Controls.Add(_card);
 
-        // Username Field
-        var lblUser = FormUi.AddLabel(card, "👤  Username", 26, 24, 10f, true);
-        lblUser.ForeColor = Color.White;
+        // Title in two colours
+        var h1 = FormUi.AddLabel(_card, "NITRO", 50, 24, 28f, true);
+        h1.ForeColor = Theme.Cyan;
+        var h2 = FormUi.AddLabel(_card, "RIVALS", 50 + h1.PreferredWidth + 6, 24, 28f, true);
+        h2.ForeColor = Theme.Orange;
+        var sub = FormUi.AddLabel(_card, "Race. Upgrade. Win.", 52, 80, 11.5f, muted: true);
 
-        var userBox = CreateInputWrapper(card, new Point(26, 50), new Size(316, 40), () => _userFocused);
-        _txtUser = new TextBox
-        {
-            BorderStyle = BorderStyle.None,
-            BackColor = Color.FromArgb(21, 36, 56),
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI", 10.5f),
-            PlaceholderText = "Enter your username",
-            Location = new Point(14, 10),
-            Width = 288
-        };
-        _txtUser.Enter += (s, e) => { _userFocused = true; userBox.Invalidate(); };
-        _txtUser.Leave += (s, e) => { _userFocused = false; userBox.Invalidate(); };
-        userBox.Controls.Add(_txtUser);
+        var lblUser = FormUi.AddLabel(_card, "Username", 50, 128, 11f);
+        _txtUser = FormUi.AddTextBox(_card, 50, 156);
+        _txtUser.Size = new Size(380, 32);
+        _txtUser.Font = new Font(_txtUser.Font.FontFamily, 11f);
+        _txtUser.BackColor = Theme.Panel;
 
-        // Password Field
-        var lblPass = FormUi.AddLabel(card, "🔒  Password", 26, 106, 10f, true);
-        lblPass.ForeColor = Color.White;
+        var lblPass = FormUi.AddLabel(_card, "Password", 50, 206, 11f);
+        _txtPass = FormUi.AddTextBox(_card, 50, 234, password: true);
+        _txtPass.Size = new Size(334, 32);
+        _txtPass.Font = new Font(_txtPass.Font.FontFamily, 11f);
+        _txtPass.BackColor = Theme.Panel;
 
-        var passBox = CreateInputWrapper(card, new Point(26, 132), new Size(268, 40), () => _passFocused);
-        _txtPass = new TextBox
-        {
-            BorderStyle = BorderStyle.None,
-            BackColor = Color.FromArgb(21, 36, 56),
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI", 10.5f),
-            PlaceholderText = "••••••••",
-            UseSystemPasswordChar = true,
-            PasswordChar = '●',
-            Location = new Point(14, 10),
-            Width = 240
-        };
-        _txtPass.Enter += (s, e) => { _passFocused = true; passBox.Invalidate(); };
-        _txtPass.Leave += (s, e) => { _passFocused = false; passBox.Invalidate(); };
-        passBox.Controls.Add(_txtPass);
-
-        // Aligned Eye Toggle Button
         _btnTogglePass = new Button
         {
             Text = "👁",
-            Location = new Point(300, 132),
-            Size = new Size(42, 40),
+            Location = new Point(390, 234),
+            Size = new Size(40, 32),
             FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(21, 36, 56),
+            BackColor = Theme.Panel,
             ForeColor = Theme.Muted,
-            Font = new Font("Segoe UI Emoji", 11f),
             TabStop = false,
             Cursor = Cursors.Hand
         };
-        _btnTogglePass.FlatAppearance.BorderSize = 1;
-        _btnTogglePass.FlatAppearance.BorderColor = Color.FromArgb(45, 68, 98);
+        _btnTogglePass.FlatAppearance.BorderColor = Theme.Purple;
         _btnTogglePass.Click += (s, e) =>
         {
             _showPass = !_showPass;
             _txtPass.UseSystemPasswordChar = !_showPass;
-            _txtPass.PasswordChar = _showPass ? '\0' : '●';
-            _btnTogglePass.ForeColor = _showPass ? Theme.Cyan : Theme.Muted;
-            _btnTogglePass.FlatAppearance.BorderColor = _showPass
-                ? Theme.Cyan
-                : Color.FromArgb(45, 68, 98);
+            _txtPass.PasswordChar = _showPass ? '\0' : '*';
+            _btnTogglePass.ForeColor = _showPass ? Theme.Lime : Theme.Muted;
         };
-        card.Controls.Add(_btnTogglePass);
+        _card.Controls.Add(_btnTogglePass);
 
-        // Primary LOGIN Button with [ENTER] badge look
-        _btnLogin = FormUi.AddButton(card, "LOGIN    [ENTER]", 26, 196, 316);
-        _btnLogin.Height = 46;
-        _btnLogin.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
+        _btnLogin = FormUi.AddButton(_card, "LOGIN", 50, 300, 380, 48);
+        _btnLogin.Font = new Font(_btnLogin.Font.FontFamily, 11.5f, FontStyle.Bold);
         Theme.StyleButton(_btnLogin, Theme.Cyan, Theme.Background, Theme.CyanHover);
 
-        // Sign Up Link (clean cyan, underlines on hover)
-        var link = FormUi.AddLink(card, "New player? Create an account", 26, 264);
-        link.LinkColor = Theme.Cyan;
-        link.VisitedLinkColor = Theme.Cyan;
+        var link = FormUi.AddLink(_card, "New player? Create an account", 50, 370);
+        link.Font = new Font(link.Font.FontFamily, 10.5f);
+        link.LinkColor = Theme.Lime;
+        link.VisitedLinkColor = Theme.Lime;
         link.ActiveLinkColor = Theme.Orange;
-        link.LinkBehavior = LinkBehavior.HoverUnderline;
 
         AcceptButton = _btnLogin;
         _btnLogin.Click += OnLogin;
@@ -142,47 +85,17 @@ public class LoginForm : Form
             f.ShowDialog();
             Show();
         };
+
+        Load += (_, _) => CenterCard();
+        Resize += (_, _) => CenterCard();
+        CenterCard();
     }
 
-    private static Panel CreateInputWrapper(Control parent, Point location, Size size, Func<bool> isFocused)
+    private void CenterCard()
     {
-        var wrapper = new Panel
-        {
-            Location = location,
-            Size = size,
-            BackColor = Color.Transparent,
-            Cursor = Cursors.IBeam
-        };
-        wrapper.Paint += (s, e) =>
-        {
-            Color border = isFocused() ? Theme.Cyan : Color.FromArgb(45, 68, 98);
-            DrawRoundedBox(e.Graphics, wrapper.ClientRectangle, 8, Color.FromArgb(21, 36, 56), border);
-        };
-        wrapper.Click += (s, e) =>
-        {
-            if (wrapper.Controls.Count > 0)
-                wrapper.Controls[0].Focus();
-        };
-        parent.Controls.Add(wrapper);
-        return wrapper;
-    }
-
-    private static void DrawRoundedBox(Graphics g, Rectangle bounds, int radius, Color fill, Color border)
-    {
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        var rect = new Rectangle(bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1);
-        int d = radius * 2;
-        using var path = new GraphicsPath();
-        path.AddArc(rect.X, rect.Y, d, d, 180, 90);
-        path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
-        path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
-        path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-
-        using var brush = new SolidBrush(fill);
-        using var pen = new Pen(border, 1.2f);
-        g.FillPath(brush, path);
-        g.DrawPath(pen, path);
+        int x = Math.Max(0, (ClientSize.Width - _card.Width) / 2);
+        int y = Math.Max(8, (ClientSize.Height - _card.Height) / 2);
+        _card.Location = new Point(x, y);
     }
 
     private void OnLogin(object? sender, EventArgs e)
@@ -231,9 +144,8 @@ public class LoginForm : Form
             Session.Clear();
             _showPass = false;
             _txtPass.UseSystemPasswordChar = true;
-            _txtPass.PasswordChar = '●';
+            _txtPass.PasswordChar = '*';
             _btnTogglePass.ForeColor = Theme.Muted;
-            _btnTogglePass.FlatAppearance.BorderColor = Color.FromArgb(45, 68, 98);
             _txtPass.Clear();
             Show();
         };

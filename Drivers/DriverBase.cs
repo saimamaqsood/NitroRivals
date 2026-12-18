@@ -15,6 +15,7 @@ public abstract class DriverBase : IDriver
     private double _elapsed;
     private double _stunTimer;
     private double _stunMultiplier = 1.0;
+    private double _padBoostTimer;
     private int _lane = 1;
     public void SetLane(int lane)
     {
@@ -43,6 +44,7 @@ public abstract class DriverBase : IDriver
     public int HurdlesHit { get; private set; }
     public string? LastHitHurdle { get; private set; }
     public double HitFlashTimer { get; private set; }
+    public double PadBoostTimer => _padBoostTimer;
     public bool IsFinished { get; private set; }
     public double FinishTime { get; private set; }
 
@@ -57,6 +59,8 @@ public abstract class DriverBase : IDriver
 
     /// <summary>1.0 = perfect cornering.</summary>
     protected virtual double CornerSkill => 1.0;
+    protected virtual double AccelerationFactor => 1.0;
+    protected virtual bool IsBraking => false;
 
     protected abstract bool WantsNitro(double dt, RaceContext context);
 
@@ -76,12 +80,18 @@ public abstract class DriverBase : IDriver
         double target = Vehicle.TopSpeed * SpeedFactor;
 
         // 2. Nitro
-        bool nitro = NitroRemaining > 0 && WantsNitro(dt, context);
+        bool nitro = !IsBraking && NitroRemaining > 0 && WantsNitro(dt, context);
         IsNitroActive = nitro;
         if (nitro)
         {
             target = Vehicle.ApplyNitro(target);
             NitroRemaining = Math.Max(0, NitroRemaining - dt);
+        }
+
+        if (_padBoostTimer > 0)
+        {
+            target = Math.Max(target, Vehicle.TopSpeed * 1.18);
+            _padBoostTimer = Math.Max(0, _padBoostTimer - dt);
         }
 
         // 3. Corners slow the car down
@@ -96,12 +106,14 @@ public abstract class DriverBase : IDriver
         }
 
         // 5. Accelerate or brake towards the target
+        if (IsBraking) target = 0;
         Speed = Speed < target
-            ? Math.Min(target, Speed + Acceleration * dt)
+            ? Math.Min(target, Speed + Acceleration * AccelerationFactor * dt)
             : Math.Max(target, Speed - Braking * dt);
 
         double before = Distance;
-        Distance += Speed * dt;
+        double travelSpeed = Speed;
+        Distance += travelSpeed * dt;
 
         CheckHurdles(before, context);
 
@@ -110,7 +122,7 @@ public abstract class DriverBase : IDriver
         if (Distance >= length)
         {
             double overshoot = Distance - length;
-            FinishTime = _elapsed - (Speed > 0 ? overshoot / Speed : 0);
+            FinishTime = _elapsed - (travelSpeed > 0 ? overshoot / travelSpeed : 0);
             Distance = length;
             IsFinished = true;
             IsNitroActive = false;
@@ -128,14 +140,29 @@ public abstract class DriverBase : IDriver
             bool overlaps = Distance >= startZone && before <= endZone;
             if (!overlaps) continue;
 
-            var effect = h.OnHit();                                 // polymorphic call
+            var effect = h.OnHit();
+            _hitHurdles.Add(h);
+            if (effect.BoostSeconds > 0)
+            {
+                _padBoostTimer = Math.Max(_padBoostTimer, effect.BoostSeconds);
+                if (!IsBraking)
+                    Speed = Math.Max(Speed, Math.Min(Speed + 12, Vehicle.TopSpeed * 1.18));
+                continue;
+            }
+
             _stunMultiplier = Math.Clamp(effect.SpeedMultiplier, 0.18, 0.60);
             _stunTimer = Math.Max(effect.StunSeconds, 2.2);
-            Speed = Math.Max(6.0, Speed * _stunMultiplier);
+            Speed *= _stunMultiplier;
             HurdlesHit++;
             LastHitHurdle = h.Name;
             HitFlashTimer = 1.2;
-            _hitHurdles.Add(h);
         }
+    }
+
+    public void Bump(double relativeSpeed)
+    {
+        Speed *= relativeSpeed >= 22 ? 0.5 : 0.8;
+        _stunMultiplier = _stunTimer > 0 ? Math.Min(_stunMultiplier, 0.8) : 0.8;
+        _stunTimer = Math.Max(_stunTimer, 0.6);
     }
 }

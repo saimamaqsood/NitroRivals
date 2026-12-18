@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using Microsoft.Data.SqlClient;
 using NitroRivals.Services;
 
@@ -6,6 +6,15 @@ namespace NitroRivals.Repositories;
 
 public class RaceRepository
 {
+    public int? GetTimeTrialBest(int playerId, int trackId)
+    {
+        object? result = DbHelper.ExecuteScalar(@"
+            SELECT MIN(TimeMs) FROM RaceResults
+            WHERE PlayerId = @PlayerId AND TrackId = @TrackId AND Mode = N'TimeTrial';",
+            DbHelper.Param("@PlayerId", playerId), DbHelper.Param("@TrackId", trackId));
+        return result is int best ? best : null;
+    }
+
     public DataTable GetTracks()
     {
         using var conn = DbHelper.GetConnection();
@@ -16,11 +25,13 @@ public class RaceRepository
                 TrackName,
                 COALESCE(TrackLengthMeters, 1500) AS TrackLengthMeters,
                 CAST(COALESCE(TrackLengthMeters, 1500) AS FLOAT) AS LengthMeters,
-                CAST(GREATEST(4, COALESCE(TrackLengthMeters, 1500) / 250) AS INT) AS HurdleCount,
+                CAST(GREATEST(4, COALESCE(TrackLengthMeters, 1500) / 180) AS INT) AS HurdleCount,
                 COALESCE(DifficultyRating, 3) AS DifficultyRating,
                 CAST(COALESCE(DifficultyRating, 3) AS INT) AS CornerCount,
                 COALESCE(LapCount, 1) AS LapCount,
-                N'Asphalt' AS SurfaceType
+                CASE WHEN TrackName LIKE '%Coast%' THEN N'Coastal'
+                     WHEN TrackName LIKE '%Speedway%' OR TrackName LIKE '%Desert%' THEN N'Desert'
+                     ELSE N'City at night' END AS SurfaceType
             FROM Tracks
             ORDER BY TrackId;", conn);
         using var adapter = new SqlDataAdapter(cmd);
@@ -46,16 +57,10 @@ public class RaceRepository
                     LAG(ll.LevelId) OVER (ORDER BY ll.LevelNumber) AS PrevLevelId
                 FROM LadderLevels ll
             ),
-            DefaultTrack AS (
-                SELECT TOP 1
-                    TrackId,
-                    TrackName,
-                    COALESCE(TrackLengthMeters, 1500) AS TrackLengthMeters,
-                CAST(COALESCE(TrackLengthMeters, 1500) AS FLOAT) AS LengthMeters,
-                CAST(GREATEST(4, COALESCE(TrackLengthMeters, 1500) / 250) AS INT) AS HurdleCount,
-                    COALESCE(DifficultyRating, 3) AS DifficultyRating
+            RankedTracks AS (
+                SELECT *, ROW_NUMBER() OVER (ORDER BY TrackId) AS TrackIndex,
+                    COUNT(*) OVER () AS TrackCount
                 FROM Tracks
-                ORDER BY TrackId
             )
             SELECT
                 ol.LevelId,
@@ -65,10 +70,12 @@ public class RaceRepository
                 dt.TrackName,
                 CAST(dt.TrackLengthMeters AS FLOAT) AS LengthMeters,
                 CAST(dt.DifficultyRating AS INT) AS CornerCount,
-                CAST(GREATEST(4, dt.TrackLengthMeters / 250) AS INT) AS HurdleCount,
+                CAST(GREATEST(4, dt.TrackLengthMeters / 180 + ol.LevelNumber - 1) AS INT) AS HurdleCount,
                 CAST(LEAST(10, GREATEST(1, ol.LevelNumber + 1)) AS INT) AS AiDifficulty,
                 COALESCE(ol.RewardCoins, 100) AS RewardCoins,
-                CAST(COALESCE(ol.RewardCoins, 100) AS INT) AS RewardRankPts,
+                ol.TargetScore,
+                CAST(plp.BestTimeMs / 1000.0 AS DECIMAL(9,2)) AS BestTimeSec,
+                COALESCE(plp.StarsEarned, 0) AS StarsEarned,
                 COALESCE(plp.IsCompleted, 0) AS TimesCompleted,
                 CAST(CASE
                     WHEN ol.LevelNumber = 1 THEN 1
@@ -76,7 +83,7 @@ public class RaceRepository
                     ELSE 0
                 END AS BIT) AS IsUnlocked
             FROM OrderedLevels ol
-            CROSS JOIN DefaultTrack dt
+            INNER JOIN RankedTracks dt ON dt.TrackIndex = (ol.LevelNumber - 1) % dt.TrackCount + 1
             LEFT JOIN PlayerLevelProgress plp
                 ON plp.LevelId = ol.LevelId AND plp.PlayerId = @PlayerId
             LEFT JOIN PlayerLevelProgress prev
@@ -90,123 +97,193 @@ public class RaceRepository
         return dt;
     }
 
-    public DataRow SaveRaceResult(RaceRequest request, int playerId, int playerCarId, int position, double time, int coinsCollected = 0)
+    public DataRow SaveRaceResult(
+        RaceRequest request, int playerId, int playerCarId, int position, double time, int coinsCollected = 0)
     {
-        int rewardCoins = position == 1 ? 150 : position == 2 ? 100 : 60;
-        int safeCollected = Math.Max(0, coinsCollected);
-        int coinsEarned = rewardCoins + safeCollected;
-        int pointsEarned = position == 1 ? 50 : position == 2 ? 30 : 15;
-        int newCoins = Session.Coins + coinsEarned;
-        bool unlockedNext = false;
-
         int elapsedMs = Math.Max(1, (int)Math.Round(time * 1000.0));
-        int scoreEarned = position == 1 ? 1000 : position == 2 ? 750 : position == 3 ? 500 : 250;
-        byte starsEarned = (byte)(position == 1 ? 3 : position == 2 ? 2 : position == 3 ? 1 : 0);
+        int score = 0;
+        int target = 0;
+        int points = position switch { 1 => 50, 2 => 30, _ => 15 };
+        bool isTrial = request.Mode == RaceModes.TimeTrial;
+        bool isCup = request.Mode == RaceModes.Cup;
+        int rankPoints = isTrial || isCup ? 0 : points;
+        int cupPoints = isCup ? points : 0;
+        int coins = Math.Max(0, coinsCollected);
+        int reward = isTrial ? 60 : position switch { 1 => 150, 2 => 100, _ => 60 };
+        int levelReward = 0;
+        int cupPrize = 0;
+        bool cupCompleted = false;
+        bool unlockedNext = false;
 
         using var conn = DbHelper.GetConnection();
         conn.Open();
         using var tx = conn.BeginTransaction();
 
-        try
+        using (var player = Command("SELECT PlayerId FROM Players WITH (UPDLOCK) WHERE PlayerId = @PlayerId"))
         {
-            using (var updateCoins = new SqlCommand(@"
-                UPDATE Players
-                SET Coins = COALESCE(Coins, 0) + @CoinsEarned
-                WHERE PlayerId = @PlayerId;
-                SELECT COALESCE(Coins, @NewCoins) FROM Players WHERE PlayerId = @PlayerId;", conn, tx))
-            {
-                updateCoins.Parameters.AddWithValue("@CoinsEarned", coinsEarned);
-                updateCoins.Parameters.AddWithValue("@PlayerId", playerId);
-                updateCoins.Parameters.AddWithValue("@NewCoins", newCoins);
-                object? coinResult = updateCoins.ExecuteScalar();
-                if (coinResult != null && coinResult != DBNull.Value)
-                    newCoins = Convert.ToInt32(coinResult);
-            }
-
-            if (request.Mode == RaceModes.Cup && request.CupEntryId.HasValue)
-            {
-                using var addCupPoints = new SqlCommand(@"
-                    UPDATE CupStandings
-                    SET TotalPoints = COALESCE(TotalPoints, 0) + @PointsEarned,
-                        UpdatedAt = SYSUTCDATETIME()
-                    WHERE StandingId = @EntryId AND PlayerId = @PlayerId;", conn, tx);
-                addCupPoints.Parameters.AddWithValue("@PointsEarned", pointsEarned);
-                addCupPoints.Parameters.AddWithValue("@EntryId", request.CupEntryId.Value);
-                addCupPoints.Parameters.AddWithValue("@PlayerId", playerId);
-                addCupPoints.ExecuteNonQuery();
-            }
-
-            if (request.Mode == RaceModes.Level && request.LevelId.HasValue)
-            {
-                bool completed = position <= 3;
-                using var saveLevel = new SqlCommand(@"
-                    IF EXISTS (SELECT 1 FROM PlayerLevelProgress WHERE PlayerId = @PlayerId AND LevelId = @LevelId)
-                    BEGIN
-                        UPDATE PlayerLevelProgress
-                        SET BestTimeMs = CASE
-                                WHEN BestTimeMs IS NULL OR @BestTimeMs < BestTimeMs THEN @BestTimeMs
-                                ELSE BestTimeMs
-                            END,
-                            BestScore = CASE
-                                WHEN BestScore IS NULL OR @BestScore > BestScore THEN @BestScore
-                                ELSE BestScore
-                            END,
-                            StarsEarned = CASE
-                                WHEN COALESCE(StarsEarned, 0) < @StarsEarned THEN @StarsEarned
-                                ELSE COALESCE(StarsEarned, 0)
-                            END,
-                            IsCompleted = CASE WHEN IsCompleted = 1 OR @Completed = 1 THEN 1 ELSE 0 END
-                        WHERE PlayerId = @PlayerId AND LevelId = @LevelId;
-                    END
-                    ELSE
-                    BEGIN
-                        INSERT INTO PlayerLevelProgress (PlayerId, LevelId, IsCompleted, BestTimeMs, BestScore, StarsEarned)
-                        VALUES (@PlayerId, @LevelId, @Completed, @BestTimeMs, @BestScore, @StarsEarned);
-                    END;", conn, tx);
-
-                saveLevel.Parameters.AddWithValue("@PlayerId", playerId);
-                saveLevel.Parameters.AddWithValue("@LevelId", request.LevelId.Value);
-                saveLevel.Parameters.AddWithValue("@Completed", completed ? 1 : 0);
-                saveLevel.Parameters.AddWithValue("@BestTimeMs", elapsedMs);
-                saveLevel.Parameters.AddWithValue("@BestScore", scoreEarned);
-                saveLevel.Parameters.AddWithValue("@StarsEarned", starsEarned);
-                saveLevel.ExecuteNonQuery();
-                unlockedNext = completed;
-            }
-
-            tx.Commit();
+            if (player.ExecuteScalar() is null)
+                throw new InvalidOperationException("Your player profile could not be found.");
         }
-        catch
+
+        if (isCup)
         {
-            tx.Rollback();
-            throw;
+            int round = request.RoundNumber ?? 0;
+            if (round is < 1 or > CupRepository.RoundCount || request.CupEntryId is not int entryId)
+                throw new InvalidOperationException("This cup round could not be identified.");
+
+            using var cup = Command(@"
+                UPDATE cs SET CompletedRounds = @Round,
+                    TotalPoints = CASE WHEN @Round = 1 THEN @Points ELSE cs.TotalPoints + @Points END,
+                    IsChampion = CASE WHEN @Round = @RoundCount
+                        AND cs.TotalPoints + @Points >= @ChampionPoints THEN 1 ELSE 0 END,
+                    UpdatedAt = SYSUTCDATETIME()
+                OUTPUT inserted.IsChampion, c.PrizeCoins
+                FROM CupStandings cs
+                JOIN ChampionshipCups c ON c.CupId = cs.CupId
+                WHERE cs.StandingId = @Entry AND cs.PlayerId = @PlayerId
+                    AND cs.CompletedRounds = @Round - 1 AND cs.IsChampion = 0;");
+            cup.Parameters.AddWithValue("@Entry", entryId);
+            cup.Parameters.AddWithValue("@Round", round);
+            cup.Parameters.AddWithValue("@Points", cupPoints);
+            cup.Parameters.AddWithValue("@RoundCount", CupRepository.RoundCount);
+            cup.Parameters.AddWithValue("@ChampionPoints", CupRepository.ChampionPoints);
+            using var result = cup.ExecuteReader();
+            if (!result.Read())
+                throw new InvalidOperationException("This cup round has already been recorded or is out of order.");
+            cupCompleted = round == CupRepository.RoundCount;
+            cupPrize = result.GetBoolean(0) ? result.GetInt32(1) : 0;
         }
+
+        if (request.Mode == RaceModes.Level && request.LevelId is int levelId)
+        {
+            using var level = Command(@"
+                DECLARE @TargetScore INT, @Reward INT, @LevelNumber INT, @WasCompleted BIT = 0;
+                SELECT @TargetScore = TargetScore, @Reward = RewardCoins, @LevelNumber = LevelNumber
+                FROM LadderLevels WHERE LevelId = @Level;
+                IF @TargetScore IS NULL THROW 50030, 'Level no longer exists.', 1;
+
+                DECLARE @Score INT = CAST(@TargetScore * CASE @Position
+                    WHEN 1 THEN 1.0 WHEN 2 THEN 0.8 WHEN 3 THEN 0.55 ELSE 0.25 END AS INT) + @Collected * 5;
+                DECLARE @Passed BIT = CASE WHEN @Score >= @TargetScore THEN 1 ELSE 0 END;
+                SELECT @WasCompleted = IsCompleted FROM PlayerLevelProgress
+                WHERE PlayerId = @PlayerId AND LevelId = @Level;
+
+                UPDATE PlayerLevelProgress
+                SET BestTimeMs = CASE WHEN BestTimeMs IS NULL OR @Time < BestTimeMs THEN @Time ELSE BestTimeMs END,
+                    BestScore = GREATEST(BestScore, @Score),
+                    StarsEarned = GREATEST(StarsEarned, @Stars),
+                    IsCompleted = CASE WHEN @Passed = 1 THEN 1 ELSE IsCompleted END
+                WHERE PlayerId = @PlayerId AND LevelId = @Level;
+
+                IF @@ROWCOUNT = 0
+                    INSERT INTO PlayerLevelProgress (PlayerId, LevelId, IsCompleted, BestTimeMs, BestScore, StarsEarned)
+                    VALUES (@PlayerId, @Level, @Passed, @Time, @Score, @Stars);
+
+                SELECT CASE WHEN @Passed = 1 AND @WasCompleted = 0 THEN @Reward ELSE 0 END,
+                       CAST(CASE WHEN @Passed = 1 AND @WasCompleted = 0
+                           AND EXISTS (SELECT 1 FROM LadderLevels WHERE LevelNumber > @LevelNumber)
+                           THEN 1 ELSE 0 END AS BIT), @Score, @TargetScore;");
+            level.Parameters.AddWithValue("@Level", levelId);
+            level.Parameters.AddWithValue("@Position", position);
+            level.Parameters.AddWithValue("@Collected", coins);
+            level.Parameters.AddWithValue("@Time", elapsedMs);
+            level.Parameters.AddWithValue("@Stars", (byte)(4 - position));
+            using var result = level.ExecuteReader();
+            if (result.Read())
+            {
+                levelReward = result.GetInt32(0);
+                unlockedNext = result.GetBoolean(1);
+                score = result.GetInt32(2);
+                target = result.GetInt32(3);
+            }
+        }
+
+        int earned = reward + coins + levelReward + cupPrize;
+        string rankTier;
+        int balance;
+        using (var totals = Command(@"
+            UPDATE p SET Coins = p.Coins + @Coins, NitroPoints = p.NitroPoints + @Points,
+                CurrentTierId = COALESCE(t.TierId, p.CurrentTierId)
+            OUTPUT inserted.Coins, COALESCE(t.TierName, N'Rookie')
+            FROM Players p
+            OUTER APPLY (SELECT TOP 1 TierId, TierName FROM Tiers
+                WHERE MinPoints <= p.NitroPoints + @Points ORDER BY MinPoints DESC, TierOrder DESC) t
+            WHERE p.PlayerId = @PlayerId;"))
+        {
+            totals.Parameters.AddWithValue("@Coins", earned);
+            totals.Parameters.AddWithValue("@Points", rankPoints);
+            using var result = totals.ExecuteReader();
+            result.Read();
+            balance = result.GetInt32(0);
+            rankTier = result.GetString(1);
+        }
+
+        int? previousBest = null;
+        if (isTrial)
+        {
+            using var best = Command(@"SELECT MIN(TimeMs) FROM RaceResults
+                WHERE PlayerId = @PlayerId AND TrackId = @Track AND Mode = N'TimeTrial';");
+            best.Parameters.AddWithValue("@Track", request.TrackId);
+            previousBest = best.ExecuteScalar() as int?;
+        }
+
+        using (var history = Command(@"
+            INSERT INTO RaceResults (PlayerId, TrackId, VehicleId, Mode, Position, TimeMs, CoinsEarned)
+            VALUES (@PlayerId, @Track, @Vehicle, @Mode, @Position, @Time, @Coins);"))
+        {
+            history.Parameters.AddWithValue("@Track", request.TrackId);
+            history.Parameters.AddWithValue("@Vehicle", playerCarId);
+            history.Parameters.AddWithValue("@Mode", request.Mode);
+            history.Parameters.AddWithValue("@Position", position);
+            history.Parameters.AddWithValue("@Time", elapsedMs);
+            history.Parameters.AddWithValue("@Coins", earned);
+            history.ExecuteNonQuery();
+        }
+
+        tx.Commit();
 
         var dt = new DataTable();
         dt.Columns.Add("NewCoins", typeof(int));
         dt.Columns.Add("CoinsEarned", typeof(int));
+        dt.Columns.Add("FinishReward", typeof(int));
+        dt.Columns.Add("LevelReward", typeof(int));
+        dt.Columns.Add("CupPrize", typeof(int));
+        dt.Columns.Add("CupCompleted", typeof(bool));
         dt.Columns.Add("PointsEarned", typeof(int));
         dt.Columns.Add("RankTier", typeof(string));
         dt.Columns.Add("UnlockedNextLevel", typeof(bool));
-
-        dt.Rows.Add(newCoins, coinsEarned, pointsEarned, "Bronze", unlockedNext);
+        dt.Columns.Add("Score", typeof(int));
+        dt.Columns.Add("TargetScore", typeof(int));
+        dt.Columns.Add("BestTimeMs", typeof(int));
+        dt.Columns.Add("PersonalRecord", typeof(bool));
+        dt.Rows.Add(balance, earned, reward, levelReward, cupPrize, cupCompleted, isCup ? cupPoints : rankPoints,
+            rankTier, unlockedNext, score, target,
+            isTrial ? Math.Min(previousBest ?? elapsedMs, elapsedMs) : DBNull.Value,
+            isTrial && (!previousBest.HasValue || elapsedMs < previousBest.Value));
         return dt.Rows[0];
+
+        SqlCommand Command(string sql)
+        {
+            var command = new SqlCommand(sql, conn, tx);
+            command.Parameters.AddWithValue("@PlayerId", playerId);
+            return command;
+        }
     }
 
     public DataTable GetLeaderboard()
     {
-        using var conn = DbHelper.GetConnection();
-        conn.Open();
-        using var cmd = new SqlCommand(@"
+        return DbHelper.ExecuteTable(@"
             SELECT TOP 20
-                PlayerId,
-                COALESCE(Username, Email, N'Player ' + CAST(PlayerId AS NVARCHAR(10))) AS Player,
-                COALESCE(Coins, 0) AS Coins
-            FROM Players
-            ORDER BY COALESCE(Coins, 0) DESC, PlayerId ASC;", conn);
-        using var adapter = new SqlDataAdapter(cmd);
-        var dt = new DataTable();
-        adapter.Fill(dt);
-        return dt;
+                ROW_NUMBER() OVER (ORDER BY p.NitroPoints DESC, p.PlayerId) AS Position,
+                CASE WHEN CHARINDEX('@', p.Username) > 0 OR LEN(TRIM(p.Username)) = 0
+                     THEN CONCAT(N'Racer ', ROW_NUMBER() OVER (ORDER BY p.NitroPoints DESC, p.PlayerId))
+                     ELSE p.Username END AS RacerName,
+                COALESCE(t.TierName, N'Rookie') AS RankTier,
+                p.NitroPoints AS RankPoints
+            FROM Players p
+            OUTER APPLY (SELECT TOP 1 TierName FROM Tiers
+                WHERE MinPoints <= p.NitroPoints ORDER BY MinPoints DESC, TierOrder DESC) t
+            WHERE p.IsVerified = 1
+            ORDER BY p.NitroPoints DESC, p.PlayerId;");
     }
 }

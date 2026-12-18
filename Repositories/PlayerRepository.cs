@@ -64,7 +64,7 @@ public class PlayerRepository
         if (t.Rows.Count == 0) return null;
         DataRow r = t.Rows[0];
         return new LoginRecord(
-            (int)r["PlayerId"], (string)r["Username"], (string)r["Email"],
+            (int)r["PlayerId"], (string)r["Username"], r.Field<string>("Email") ?? string.Empty,
             (byte[])r["PwdHash"], (byte[])r["PwdSalt"],
             (bool)r["IsVerified"], (int)r["Coins"]);
     }
@@ -80,9 +80,16 @@ public class PlayerRepository
             (byte[])r["PwdHash"], (byte[])r["PwdSalt"], true, 0);
     }
 
-    public void SeedAdminPassword(byte[] hash, byte[] salt)
+    public void SetAdminPassword(byte[] hash, byte[] salt)
     {
-        DbHelper.ExecuteNonQuery("sp_SeedAdminPassword",
+        DbHelper.ExecuteNonQuery(@"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            UPDATE Admins WITH (UPDLOCK, HOLDLOCK) SET PwdHash = @PwdHash, PwdSalt = @PwdSalt
+            WHERE Username = N'admin';
+            IF @@ROWCOUNT = 0
+                INSERT INTO Admins (Username, PwdHash, PwdSalt) VALUES (N'admin', @PwdHash, @PwdSalt);
+            COMMIT TRANSACTION;",
             DbHelper.Param("@PwdHash", SqlDbType.VarBinary, hash, 64),
             DbHelper.Param("@PwdSalt", SqlDbType.VarBinary, salt, 32));
     }

@@ -264,24 +264,15 @@ public static class FormUi
                     e.Graphics.DrawRectangle(pen, e.Bounds.X, e.Bounds.Y,
                         e.Bounds.Width - 1, e.Bounds.Height - 1);
 
-                string text = c.GetItemText(c.Items[e.Index]);
+                string text = c.GetItemText(c.Items[e.Index]) ?? string.Empty;
+                using var font = new Font("Segoe UI", 10f, FontStyle.Bold);
                 TextRenderer.DrawText(
                     e.Graphics,
                     text,
-                    new Font("Segoe UI", 10f, FontStyle.Bold),
-                    new Rectangle(e.Bounds.X + 10, e.Bounds.Y, e.Bounds.Width - 34, e.Bounds.Height),
+                    font,
+                    new Rectangle(e.Bounds.X + 10, e.Bounds.Y, Math.Max(0, e.Bounds.Width - 20), e.Bounds.Height),
                     Color.FromArgb(248, 250, 252),
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
-
-                int cx = e.Bounds.Right - 16;
-                int cy = e.Bounds.Y + e.Bounds.Height / 2;
-                using var chevronPen = new Pen(Accent, 2f);
-                e.Graphics.DrawLines(chevronPen, new[]
-                {
-                    new Point(cx - 4, cy - 2),
-                    new Point(cx, cy + 2),
-                    new Point(cx + 4, cy - 2)
-                });
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
             };
         }
 
@@ -369,10 +360,11 @@ public static class FormUi
                 grid.Columns[name]!.Visible = false;
     }
 
-    public static void Header(DataGridView grid, string column, string text)
+    public static void Header(DataGridView grid, string column, string text, float? weight = null)
     {
-        if (grid.Columns.Contains(column))
-            grid.Columns[column]!.HeaderText = text;
+        if (grid.Columns[column] is not { } item) return;
+        item.HeaderText = text;
+        if (weight.HasValue) item.FillWeight = weight.Value;
     }
 
     public static System.Data.DataRow? SelectedRow(DataGridView grid) =>

@@ -7,6 +7,8 @@ namespace NitroRivals.Services;
 public class RaceEngine
 {
     private readonly List<IDriver> _drivers;
+    private int _rivalDamage;
+    private double _contactCooldown;
 
     public RaceRequest Request { get; }
     public RaceContext Context { get; }
@@ -16,7 +18,9 @@ public class RaceEngine
     public double Elapsed { get; private set; }
     public bool IsCrashed { get; private set; }
     public const int MaxLives = 3;
-    public int Lives => Math.Max(0, MaxLives - Player.HurdlesHit);
+    public int Lives => Math.Max(0, MaxLives - Player.HurdlesHit - _rivalDamage);
+    public string? CrashReason { get; private set; }
+    public double ContactFlash => _contactCooldown;
     public bool IsFinished => Player.IsFinished || IsCrashed;
     public int CoinsCollected { get; private set; }
 
@@ -64,9 +68,11 @@ public class RaceEngine
 
     public void Tick(double dt)
     {
-        if (IsFinished) return;
+        if (IsFinished || dt <= 0) return;
 
         Elapsed += dt;
+        _contactCooldown = Math.Max(0, _contactCooldown - dt);
+        double playerBefore = Player.Distance;
 
         foreach (var hurdle in Context.Hurdles)
         {
@@ -95,39 +101,26 @@ public class RaceEngine
             KeepRivalsApart();
         }
 
-        // Reverse: hold Down once the car has stopped.
-        if (Player.ReversePressed &&
-            Player.SpeedSetting <= 0 &&
-            Player.Speed < 3)
-        {
-            Player.HoldBehind(Player.Distance - 9 * dt, 0);
-        }
-
-        // Penalty for hitting a hurdle:
-        // lose speed, 5 coins and one life.
         if (Player.HurdlesHit > hitsBefore)
         {
-            Player.HoldBehind(
-                Player.Distance,
-                Player.Speed * 0.15);
-
-            CoinsCollected = Math.Max(0, CoinsCollected - 5);
-
+            CoinsCollected = Math.Max(0, CoinsCollected - 5 * (Player.HurdlesHit - hitsBefore));
             if (Lives == 0)
             {
                 IsCrashed = true;
+                CrashReason = $"Last life lost to {Player.LastHitHurdle}.";
+                return;
             }
         }
 
-        CheckCarCollisions();
-        CheckCoinPickups();
+        if (!Player.IsFinished) CheckCarCollisions();
+        if (!IsCrashed) CheckCoinPickups(playerBefore);
     }
 
     private IDriver? CarNear(IDriver me, int lane)
     {
         return _drivers.FirstOrDefault(o =>
             !ReferenceEquals(o, me) &&
-            o.Lane == lane &&
+            !o.IsFinished && o.Lane == lane &&
             Math.Abs(o.Distance - me.Distance) < 9);
     }
 
@@ -138,12 +131,12 @@ public class RaceEngine
     private void KeepRivalsApart()
     {
         foreach (var ai in _drivers
-            .OfType<AiDriver>()
+            .OfType<AiDriver>().Where(a => !a.IsFinished)
             .OrderByDescending(a => a.Distance))
         {
             var ahead = _drivers.FirstOrDefault(o =>
                 !ReferenceEquals(o, ai) &&
-                o.Lane == ai.Lane &&
+                !o.IsFinished && o.Lane == ai.Lane &&
                 o.Distance >= ai.Distance &&
                 o.Distance - ai.Distance < 9);
 
@@ -171,31 +164,39 @@ public class RaceEngine
 
     private void CheckCarCollisions()
     {
-        if (Player.IsJumping) return;
+        if (Player.IsJumping || _contactCooldown > 0) return;
 
         // In Time Trial, _drivers contains only the player,
         // so there are no rival-car collisions.
         foreach (var other in _drivers)
         {
-            if (ReferenceEquals(other, Player)) continue;
+            if (ReferenceEquals(other, Player) || other.IsFinished) continue;
 
             if (other.Lane == Player.Lane &&
                 Math.Abs(other.Distance - Player.Distance) < 4.5)
             {
-                IsCrashed = true;
+                double relativeSpeed = Math.Abs(other.Speed - Player.Speed);
+                Player.Bump(relativeSpeed);
+                _contactCooldown = 1.25;
+                if (relativeSpeed >= 22 && ++_rivalDamage >= MaxLives - Player.HurdlesHit)
+                {
+                    IsCrashed = true;
+                    CrashReason = "Last life lost in a high-speed collision with a rival.";
+                }
                 break;
             }
         }
     }
 
-    private void CheckCoinPickups()
+    private void CheckCoinPickups(double before)
     {
         foreach (var coin in Context.Coins)
         {
             if (coin.IsCollected) continue;
 
             if (coin.Lane == Player.Lane &&
-                Math.Abs(coin.Distance - Player.Distance) < 2.2)
+                coin.Distance >= before - 2.2 &&
+                coin.Distance <= Player.Distance + 2.2)
             {
                 coin.IsCollected = true;
                 CoinsCollected += coin.Value;

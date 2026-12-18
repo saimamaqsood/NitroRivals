@@ -57,7 +57,7 @@ public class LeaderboardForm : Form
 
         _lblBadge = new Label
         {
-            Text = "🏆 TOP 20 RIVALS",
+            Text = "RANKED RACERS",
             ForeColor = Theme.Orange,
             BackColor = Color.Transparent,
             Font = _badgeFont,
@@ -194,15 +194,21 @@ public class LeaderboardForm : Form
             _grid.DataSource = data;
 
             FormUi.Header(_grid, "Position", "#");
+            FormUi.Header(_grid, "RacerName", "Racer");
             FormUi.Header(_grid, "RankTier", "Tier");
             FormUi.Header(_grid, "RankPoints", "Rank points");
 
             List<Dictionary<string, string>> rows = ExtractRows(data);
             int count = rows.Count > 0 ? rows.Count : _grid.Rows.Count;
-            _lblBadge.Text = count > 0 ? $"🏆 TOP {Math.Min(count, 20)} RIVALS" : "🏆 TOP 20 RIVALS";
+            _lblBadge.Text = count switch
+            {
+                0 => "NO RANKED RACERS",
+                1 => "1 RANKED RACER",
+                _ => $"TOP {count} RACERS"
+            };
 
             UpdatePodiumStrip(rows);
-            _lblHint.Text = $"Synced at {DateTime.Now:HH:mm:ss} • {count} racer(s) listed.";
+            _lblHint.Text = $"Synced at {DateTime.Now:HH:mm:ss}";
         }
         catch (Exception ex)
         {

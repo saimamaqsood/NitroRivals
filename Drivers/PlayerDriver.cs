@@ -12,10 +12,6 @@ public class PlayerDriver : DriverBase
 
     /// <summary>-1 = brake/slow, 0 = normal, +1 = accelerate/speed up.</summary>
     public int ThrottleInput { get; set; }
-    public bool ReversePressed { get; set; }
-
-    public int SpeedSetting { get; set; }
-
     public bool IsJumping { get; set; }
 
     public double JumpHeight { get; set; }
@@ -24,4 +20,6 @@ public class PlayerDriver : DriverBase
     public void MoveLane(int delta) => Lane = Lane + delta;
 
     protected override bool WantsNitro(double dt, RaceContext context) => NitroPressed;
+    protected override bool IsBraking => ThrottleInput < 0;
+    protected override double AccelerationFactor => ThrottleInput > 0 ? 1.3 : 0.8;
 }

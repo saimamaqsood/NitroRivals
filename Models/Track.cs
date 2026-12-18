@@ -1,5 +1,7 @@
 namespace NitroRivals.Models;
 
+public enum TrackScenery { City, Coast, Desert }
+
 /// <summary>A race track: a straight distance with corner zones spread along it.</summary>
 public class Track
 {
@@ -18,6 +20,12 @@ public class Track
             throw new ArgumentOutOfRangeException(nameof(cornerCount));
 
         Name = name.Trim();
+        Scenery = Name.Contains("coast", StringComparison.OrdinalIgnoreCase)
+            ? TrackScenery.Coast
+            : Name.Contains("speedway", StringComparison.OrdinalIgnoreCase) ||
+              Name.Contains("desert", StringComparison.OrdinalIgnoreCase)
+                ? TrackScenery.Desert
+                : TrackScenery.City;
         LengthMeters = lengthMeters;
         CornerCount = cornerCount;
 
@@ -29,13 +37,28 @@ public class Track
     public string Name { get; }
     public double LengthMeters { get; }
     public int CornerCount { get; }
+    public TrackScenery Scenery { get; }
+    private double BendLength => Math.Min(CornerLength, LengthMeters / (CornerCount + 1));
     public IReadOnlyList<double> CornerPositions => _corners;
 
     public bool IsInCorner(double distance)
     {
         foreach (double start in _corners)
-            if (distance >= start && distance < start + CornerLength)
+            if (distance >= start && distance < start + BendLength)
                 return true;
         return false;
+    }
+
+    public double CenterOffset(double distance)
+    {
+        double offset = 0;
+        double shift = Scenery == TrackScenery.Desert ? 14 : 9;
+        for (int i = 0; i < _corners.Count; i++)
+        {
+            if (distance < _corners[i]) break;
+            double t = Math.Clamp((distance - _corners[i]) / BendLength, 0, 1);
+            offset += (i % 2 == 0 ? shift : -shift) * (1 - Math.Cos(Math.PI * t)) * 0.5;
+        }
+        return offset;
     }
 }

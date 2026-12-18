@@ -29,6 +29,7 @@ public class RaceRequest
     public int? LevelId { get; set; }
     public int? CupEntryId { get; set; }
     public int? RoundNumber { get; set; }
+    public int? PersonalBestMs { get; set; }
 }
 
 public static class RaceSetup
@@ -40,13 +41,13 @@ public static class RaceSetup
         string trackName = string.IsNullOrWhiteSpace(request.TrackName) ? "City Circuit" : request.TrackName;
         double lengthMeters = request.LengthMeters > 0 ? request.LengthMeters : 1500.0;
         int corners = Math.Max(0, request.CornerCount);
-        int hurdleCount = request.HurdleCount > 0
-            ? request.HurdleCount
-            : Math.Max(4, (int)(lengthMeters / 250.0));
         int levelNumber = Math.Max(1, request.LevelNumber);
+        int difficulty = Math.Clamp(request.AiDifficulty, 1, 10);
 
         var track = new Track(trackName, lengthMeters, corners);
-        var hurdles = HurdleSpawner.Create(track, hurdleCount, levelNumber);
+        var hurdles = HurdleSpawner.Create(track, Math.Max(0, request.HurdleCount),
+            Math.Max(levelNumber, difficulty),
+            request.Mode == RaceModes.TimeTrial ? new Random(request.TrackId) : null);
         var context = new RaceContext(track, hurdles);
         PopulateCoins(context);
 
@@ -57,7 +58,6 @@ public static class RaceSetup
 
         if (request.Mode != RaceModes.TimeTrial)
         {
-            int difficulty = Math.Clamp(request.AiDifficulty, 1, 10);
             for (int i = 1; i <= 3; i++)
             {
                 Vehicle aiCar = VehicleFactory.Create("Muscle", $"Rival {i}", 195, 75, 50);
@@ -68,15 +68,15 @@ public static class RaceSetup
         return new RaceEngine(request, context, player, drivers, carId);
     }
 
-   private static void PopulateCoins(RaceContext context)
+    private static void PopulateCoins(RaceContext context)
     {
         context.Coins.Clear();
-        double step = 10.0; // Pehle 25.0 tha; kam karne se coins zyada aayenge
+        const double step = 10.0;
         int id = 1;
 
         for (double d = 25.0; d < context.Track.LengthMeters - 20.0; d += step)
         {
-            int lane = (id + (int)(d / step)) % Track.LaneCount;
+            int lane = ((id - 1) / 4 + 1) % Track.LaneCount;
             context.Coins.Add(new TrackCoin
             {
                 Id = id++,

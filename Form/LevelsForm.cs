@@ -33,7 +33,7 @@ public class LevelsForm : Form
         var chevR = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 20, 20f, true);
         chevR.ForeColor = Theme.Orange;
 
-        var sub = FormUi.AddLabel(this, "Finish in the top 3 to unlock the next level.", 30, 58, 9.5f, muted: true);
+        var sub = FormUi.AddLabel(this, "Reach the target score to unlock the next level.", 30, 58, 9.5f, muted: true);
         sub.Font = new Font(sub.Font, FontStyle.Italic);
 
         // Driver Coin Pill
@@ -49,7 +49,7 @@ public class LevelsForm : Form
 
         _lblCoins = new Label
         {
-            Text = $"🪙 Coins: {Session.Coins:N0}",
+            Text = $"Coins: {Session.Coins:N0}",
             ForeColor = Theme.Lime,
             BackColor = Color.Transparent,
             Font = new Font("Segoe UI", 11f, FontStyle.Bold),
@@ -106,19 +106,21 @@ public class LevelsForm : Form
         {
             _grid.DataSource = _repo.GetLevels(Session.Id);
             FormUi.HideColumns(_grid, "LevelId", "TrackId", "RewardRankPts", "TimesCompleted");
-            FormUi.Header(_grid, "LevelNumber", "Level");
-            FormUi.Header(_grid, "TrackName", "Track");
-            FormUi.Header(_grid, "LengthMeters", "Length (m)");
-            FormUi.Header(_grid, "CornerCount", "Corners");
-            FormUi.Header(_grid, "HurdleCount", "Hurdles");
-            FormUi.Header(_grid, "AiDifficulty", "AI");
-            FormUi.Header(_grid, "RewardCoins", "Reward");
+            FormUi.Header(_grid, "LevelNumber", "Level", 55);
+            FormUi.Header(_grid, "LevelTitle", "Level name", 190);
+            FormUi.Header(_grid, "TrackName", "Track", 145);
+            FormUi.Header(_grid, "LengthMeters", "Length (m)", 88);
+            FormUi.Header(_grid, "CornerCount", "Corners", 74);
+            FormUi.Header(_grid, "HurdleCount", "Hurdles", 74);
+            FormUi.Header(_grid, "AiDifficulty", "AI", 48);
+            FormUi.Header(_grid, "RewardCoins", "Reward", 70);
             FormUi.Header(_grid, "IsUnlocked", "Unlocked");
-            FormUi.Header(_grid, "BestPosition", "Best pos.");
-            FormUi.Header(_grid, "BestTimeSec", "Best time (s)");
+            FormUi.Header(_grid, "TargetScore", "Target score");
+            FormUi.Header(_grid, "BestTimeSec", "Best time (s)", 100);
+            FormUi.Header(_grid, "StarsEarned", "Stars", 60);
 
             Session.Coins = new GarageRepository().GetCoins(Session.Id);
-            _lblCoins.Text = $"🪙 Coins: {Session.Coins:N0}";
+            _lblCoins.Text = $"Coins: {Session.Coins:N0}";
         }
         catch (Exception ex)
         {

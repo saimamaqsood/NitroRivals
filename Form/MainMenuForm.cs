@@ -1,7 +1,4 @@
-﻿using System;
-using System.Drawing;
-using System.Windows.Forms;
-using NitroRivals.Models;
+﻿using NitroRivals.Models;
 using NitroRivals.Repositories;
 using NitroRivals.Services;
 
@@ -15,150 +12,91 @@ public class MainMenuForm : Form
         { "Admin Dashboard", "Cup Management" };
 
     private readonly Label? _lblCoins;
+    private readonly Panel _menuContainer;
+    private readonly int _contentHeight;
 
     public MainMenuForm()
     {
-        SoundService.StartBackgroundMusic();
-
+        NitroRivals.Services.SoundService.StartBackgroundMusic();
         string[] screens = Session.IsAdmin ? AdminScreens : PlayerScreens;
         int rows = (screens.Length + 1) / 2;
-        int gridHeight = rows * 60;
-        int cardHeight = gridHeight + 92;
-        int totalHeight = 166 + cardHeight + 34;
+        int containerWidth = 620;
+        int height = 215 + rows * 72 + 78;
+        _contentHeight = height;
 
-        FormUi.Setup(this, "Nitro Rivals - Main Menu", 500, totalHeight);
+        FormUi.Setup(this, "Nitro Rivals - Main Menu", containerWidth, height);
         BackColor = Theme.Background;
         Theme.AddStripe(this);
 
-        // Two-tone Header: » MAIN MENU «
-        var chevronLeft = FormUi.AddLabel(this, "»", 104, 22, 20f, true);
-        chevronLeft.ForeColor = Theme.Cyan;
+        // Centered container so everything stays in the middle when resized or maximized
+        _menuContainer = new Panel
+        {
+            Size = new Size(containerWidth, height),
+            BackColor = Color.Transparent
+        };
+        Controls.Add(_menuContainer);
 
-        var h1 = FormUi.AddLabel(this, "MAIN", 130, 22, 20f, true);
+        // Title in two colours
+        var h1 = FormUi.AddLabel(_menuContainer, "MAIN", 30, 18, 26f, true);
         h1.ForeColor = Theme.Cyan;
-
-        var h2 = FormUi.AddLabel(this, "MENU", 130 + h1.PreferredWidth + 4, 22, 20f, true);
+        var h2 = FormUi.AddLabel(_menuContainer, "MENU", 30 + h1.PreferredWidth + 6, 18, 26f, true);
         h2.ForeColor = Theme.Orange;
 
-        var chevronRight = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 22, 20f, true);
-        chevronRight.ForeColor = Theme.Orange;
-
-        // Driver Status & Coins Card
-        var profileCard = FormUi.AddRoundedCard(
-            this,
-            x: 34,
-            y: 72,
-            width: 432,
-            height: 64,
-            radius: 12,
-            fill: Theme.CardSurface,
-            border: Theme.CardBorder);
-
-        var lblRole = FormUi.AddLabel(
-            profileCard,
-            Session.IsAdmin ? "ADMINISTRATOR" : "ACTIVE DRIVER",
-            18,
-            11,
-            8f,
-            bold: true,
-            muted: true);
-        lblRole.ForeColor = Session.IsAdmin ? Theme.Orange : Theme.Cyan;
-
-        var lblWelcome = FormUi.AddLabel(
-            profileCard,
-            $"🏎  {Session.Username}",
-            18,
-            29,
-            11.5f,
-            bold: true);
+        var lblWelcome = FormUi.AddLabel(_menuContainer,
+            Session.IsAdmin ? $"Administrator: {Session.Username}" : $"Welcome, {Session.Username}",
+            32, 76, 12.5f);
         lblWelcome.ForeColor = Theme.Text;
 
         if (!Session.IsAdmin)
         {
-            var coinPill = FormUi.AddRoundedCard(
-                profileCard,
-                x: 274,
-                y: 14,
-                width: 140,
-                height: 36,
-                radius: 10,
-                fill: Theme.Panel,
-                border: Color.FromArgb(90, 163, 255, 18));
-
-            _lblCoins = new Label
-            {
-                Text = $"🪙 {Session.Coins:N0}",
-                ForeColor = Theme.Lime,
-                BackColor = Color.Transparent,
-                Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
-                AutoSize = false,
-                Dock = DockStyle.Fill,
-                TextAlign = ContentAlignment.MiddleCenter
-            };
-            coinPill.Controls.Add(_lblCoins);
+            _lblCoins = FormUi.AddLabel(_menuContainer, $"Coins: {Session.Coins}", 32, 108, 12.5f, bold: true);
+            _lblCoins.ForeColor = Theme.Lime;
         }
 
-        // Navigation Hub Card
-        var menuCard = FormUi.AddRoundedCard(
-            this,
-            x: 34,
-            y: 152,
-            width: 432,
-            height: cardHeight,
-            radius: 14,
-            fill: Theme.CardSurface,
-            border: Color.FromArgb(45, 0, 212, 255));
+        Color[] fill  = { Theme.Cyan, Theme.Purple, Theme.Lime, Theme.Orange, Theme.Pink };
+        Color[] hover = { Theme.CyanHover, Theme.PurpleHover,
+                          ControlPaint.Light(Theme.Lime), Theme.OrangeHover,
+                          ControlPaint.Light(Theme.Pink) };
 
-        Color[] fill = { Theme.Cyan, Theme.Purple, Theme.Lime, Theme.Orange, Theme.Pink };
-        Color[] hover =
-        {
-            Theme.CyanHover,
-            Theme.PurpleHover,
-            ControlPaint.Light(Theme.Lime),
-            Theme.OrangeHover,
-            ControlPaint.Light(Theme.Pink)
-        };
+        int btnWidth = 275;
+        int btnHeight = 58;
+        int colGap = 10;
+        int rowGap = 72;
 
         for (int i = 0; i < screens.Length; i++)
         {
             string name = screens[i];
-            int x = 20 + (i % 2) * 200;
-            int y = 20 + (i / 2) * 60;
+            int x = 30 + (i % 2) * (btnWidth + colGap);
+            int y = 156 + (i / 2) * rowGap;
+            var btn = FormUi.AddButton(_menuContainer, name, x, y, btnWidth, btnHeight);
+            btn.Font = new Font(btn.Font.FontFamily, 11.5f, FontStyle.Bold);
 
-            var btn = FormUi.AddButton(menuCard, $"{GetScreenIcon(name)}  {name}", x, y, 192, 48);
             int k = i % fill.Length;
-
-            // Purple is dark so it gets white text; the bright colours get dark text
+            // purple is dark so it gets white text; the bright colours get dark text
             Color text = k == 1 ? Theme.Text : Theme.Background;
             Theme.StyleButton(btn, fill[k], text, hover[k]);
-            btn.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
 
-            btn.Click += (_, _) => Open(name);
+            btn.Click += (s, e) => Open(name);
         }
 
-        var logout = FormUi.AddButton(menuCard, "LOGOUT    [ESC]", 20, 20 + gridHeight + 10, 392, 42, primary: false);
-        Theme.StyleButton(logout, Theme.Panel, Theme.Pink, Color.FromArgb(34, 22, 44));
-        logout.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+        var logout = FormUi.AddButton(_menuContainer, "Logout", 30, height - 64, 560, 46, primary: false);
+        logout.Font = new Font(logout.Font.FontFamily, 11f, FontStyle.Bold);
+        Theme.StyleButton(logout, Theme.Panel, Theme.Pink, Color.FromArgb(27, 37, 71));
         logout.FlatAppearance.BorderSize = 1;
         logout.FlatAppearance.BorderColor = Theme.Pink;
-        logout.Click += (_, _) => Close();
+        logout.Click += (s, e) => Close();
 
-        CancelButton = logout;
+        Load += (_, _) => CenterMenu();
+        Resize += (_, _) => CenterMenu();
+        CenterMenu();
     }
 
-    private static string GetScreenIcon(string screen) => screen switch
+    private void CenterMenu()
     {
-        "Garage"          => "🔧",
-        "Shop"            => "🛒",
-        "Levels"          => "🏁",
-        "Quick Race"      => "⚡",
-        "Time Trial"      => "⏱",
-        "Cups"            => "🏆",
-        "Leaderboard"     => "📊",
-        "Admin Dashboard" => "🛡",
-        "Cup Management"  => "⚙",
-        _                 => "▶"
-    };
+        int x = Math.Max(0, (ClientSize.Width - _menuContainer.Width) / 2);
+        int y = Math.Max(8, (ClientSize.Height - _contentHeight) / 2);
+        _menuContainer.Location = new Point(x, y);
+    }
 
     private void Open(string screen)
     {
@@ -192,7 +130,7 @@ public class MainMenuForm : Form
         try
         {
             Session.Coins = new GarageRepository().GetCoins(Session.Id);
-            _lblCoins.Text = $"🪙 {Session.Coins:N0}";
+            _lblCoins.Text = $"Coins: {Session.Coins}";
         }
         catch { /* leave the old value */ }
     }

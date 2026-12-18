@@ -79,7 +79,7 @@ public class AiDriver : DriverBase
 
     private Hurdle? FindThreat(RaceContext context, int lane, double lookAhead) =>
         context.Hurdles.FirstOrDefault(h =>
-            h.Lane == lane &&
+            h is not NitroRivals.Hurdles.BoostPad && h.Lane == lane &&
             h.Position >= Distance - 1 &&
             h.Position - Distance <= lookAhead);
 }

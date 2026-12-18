@@ -21,5 +21,5 @@ public class BoostPad : Hurdle
 {
     public BoostPad(double position, int lane) : base(position, lane) { }
     public override string Name => "Boost pad";
-    public override HurdleEffect OnHit() => new(1.0, 0);
+    public override HurdleEffect OnHit() => new(1.0, 0, 1.4);
 }

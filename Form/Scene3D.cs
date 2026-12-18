@@ -20,7 +20,8 @@ internal static class Scene3D
     private static Graphics _g = null!;
 
     // road shape: bends left / right and goes up / down
-    private static double Cx(double z) => 8 * Math.Sin(z / 75) + 3 * Math.Sin(z / 33);
+    private static Track _track = null!;
+    private static double Cx(double z) => _track.CenterOffset(z);
     private static double Cy(double z) => 1.5 * Math.Sin(z / 55);
     private static V At(double x, double up, double z) => new(Cx(z) + x, Cy(z) + up, z);
     private static double LaneX(int lane) => (lane - (Track.LaneCount - 1) / 2.0) * LaneW;
@@ -305,18 +306,46 @@ internal static class Scene3D
     private static void Sky(Size size, double progress, double time)
     {
         float hf = Math.Clamp((float)(_horizon / size.Height), 0.05f, 0.95f);
+        var (zenith, horizon, ground) = _track.Scenery switch
+        {
+            TrackScenery.Coast => (Color.FromArgb(24, 110, 181), Color.FromArgb(190, 232, 244), Color.FromArgb(27, 128, 147)),
+            TrackScenery.Desert => (Color.FromArgb(150, 63, 101), Color.FromArgb(255, 190, 119), Color.FromArgb(167, 94, 56)),
+            _ => (Color.FromArgb(22, 26, 100), Color.FromArgb(122, 134, 203), Color.FromArgb(26, 31, 68))
+        };
         using (var back = new LinearGradientBrush(new PointF(0, 0), new PointF(0, size.Height),
-                   Color.FromArgb(38, 40, 160), Color.FromArgb(55, 60, 140)))
+                   zenith, ground))
         {
             back.InterpolationColors = new ColorBlend(3)
             {
-                Colors = new[] { Color.FromArgb(38, 40, 160), Color.FromArgb(170, 195, 250), Color.FromArgb(55, 60, 140) },
+                Colors = new[] { zenith, horizon, ground },
                 Positions = new[] { 0f, hf, 1f }
             };
             _g.FillRectangle(back, 0, 0, size.Width, size.Height);
         }
-        for (int i = 0; i < 80; i++)
-            _g.FillEllipse(System.Drawing.Brushes.White, i * 137 % size.Width, i * 53 % (int)(_horizon * 0.8), 2, 2);
+        if (_track.Scenery == TrackScenery.City)
+        {
+            for (int i = 0; i < 80; i++)
+                _g.FillEllipse(System.Drawing.Brushes.White, i * 137 % size.Width,
+                    i * 53 % Math.Max(1, (int)(_horizon * 0.8)), 2, 2);
+            using var skyline = new SolidBrush(Color.FromArgb(22, 25, 58));
+            for (int x = 0; x < size.Width; x += 28)
+            {
+                int height = 12 + x * 7 % 61;
+                _g.FillRectangle(skyline, x, (float)_horizon - height, 22, height);
+            }
+        }
+        else
+        {
+            float y = (float)_horizon;
+            using var sun = new SolidBrush(Color.FromArgb(225, Color.LemonChiffon));
+            _g.FillEllipse(sun, size.Width * 0.74f, y * 0.31f, 55, 55);
+            using var terrain = new SolidBrush(_track.Scenery == TrackScenery.Coast
+                ? Color.FromArgb(68, 140, 145)
+                : Color.FromArgb(151, 80, 57));
+            for (int x = -60; x < size.Width; x += 94)
+                _g.FillPolygon(terrain, new PointF[] { new(x, y), new(x + 52, y - 22 - Math.Abs(x % 46)),
+                    new(x + 115, y) });
+        }
 
         if (progress < 0.82) return;
         var palette = new[] { Color.Gold, Color.DeepPink, Color.Cyan, Color.Lime, Color.OrangeRed, Color.MediumPurple };
@@ -389,6 +418,13 @@ internal static class Scene3D
         g.SmoothingMode = SmoothingMode.AntiAlias;
         PlayerDriver player = engine.Player;
         Track track = engine.Context.Track;
+        _track = track;
+        var (shoulder, barrier) = track.Scenery switch
+        {
+            TrackScenery.Coast => (Color.FromArgb(70, 190, 176), Color.FromArgb(221, 231, 234)),
+            TrackScenery.Desert => (Color.FromArgb(218, 150, 77), Color.FromArgb(159, 84, 43)),
+            _ => (Color.FromArgb(60, 180, 245), Color.FromArgb(190, 45, 90))
+        };
         double time = engine.Elapsed, length = track.LengthMeters;
         double progress = player.Distance / length;
 
@@ -418,7 +454,7 @@ internal static class Scene3D
             double z0 = first + i * seg, z1 = z0 + seg;
             bool odd = (int)(z0 / seg) % 2 == 0;
             double part = z0 / length;
-            bool tunnel = part > 0.45 && part < 0.65;
+            bool tunnel = track.Scenery == TrackScenery.City && part is > 0.45 and < 0.65;
             double near = Math.Max(z0, _camZ + 2.1);
             if (near >= z1) continue;
 
@@ -443,8 +479,8 @@ internal static class Scene3D
                 {
                     foreach (int side in new[] { -1, 1 })
                     {
-                        Strip(Color.FromArgb(60, 180, 245), side * Half, side * 9.2, 0, 0);
-                        Strip(odd ? Color.FromArgb(190, 45, 90) : Color.FromArgb(165, 35, 75), side * 9.2, side * 9.8, 0, 1.6);
+                        Strip(shoulder, side * Half, side * 9.2, 0, 0);
+                        Strip(odd ? barrier : Shade(barrier, 0.78), side * 9.2, side * 9.8, 0, 1.6);
                         if (part < 0.82 || part > 1.05) continue;
                         Strip(Color.FromArgb(30, 32, 56), side * 9.8, side * 14, 0, 0);
                         Strip(Color.FromArgb(40, odd ? 125 : 140, 225), side * 10.5, side * 11, 1.8, 4.5);
@@ -506,9 +542,9 @@ internal static class Scene3D
             double x = Lanes.GetOrCreateValue(d).X;
             double up = me ? player.JumpHeight * 3 : 0;
             Color paint = me
-                ? GetPlayerCarColor(d?.Vehicle ?? player?.Vehicle)
+                ? GetPlayerCarColor(d.Vehicle)
                 : new[] { Color.FromArgb(245, 170, 20), Color.WhiteSmoke, Color.FromArgb(215, 35, 55), Color.SeaGreen }
-                    [Math.Abs((d?.Name ?? "").Sum(ch => (int)ch)) % 4];
+                    [Math.Abs(d.Name.Sum(ch => (int)ch)) % 4];
             Car(paint, x, d.Distance, up);
 
             if (me || !Project(At(x, 3, d.Distance), out var tag)) continue;

@@ -10,7 +10,8 @@ public static class DbHelper
 
     public static SqlConnection GetConnection()
     {
-        return new SqlConnection(ConnectionString);
+        return new SqlConnection(Environment.GetEnvironmentVariable("NITRO_RIVALS_SQL_CONNECTION")
+            ?? ConnectionString);
     }
 
     private static void ConfigureCommand(SqlCommand cmd, string sqlOrProc, SqlParameter[] parameters)

@@ -1,10 +1,13 @@
-﻿using System.Data;
+using System.Data;
 using Microsoft.Data.SqlClient;
 
 namespace NitroRivals.Repositories;
 
 public class CupRepository
 {
+    public const int RoundCount = 3;
+    public const int ChampionPoints = 100;
+
     public DataTable GetCups(int playerId)
     {
         using var conn = DbHelper.GetConnection();
@@ -14,20 +17,33 @@ public class CupRepository
             SELECT
                 c.CupId,
                 cs.StandingId                                        AS EntryId,
-                CAST(1 AS INT)                                       AS CurrentRound,
+                CASE WHEN cs.IsChampion = 1 THEN @TotalRaces + 1
+                     ELSE COALESCE(cs.CompletedRounds, 0) + 1 END    AS CurrentRound,
                 c.CupName,
                 COALESCE(c.RequiredTierOrder, 1)                     AS TierLevel,
                 COALESCE(c.EntryFeeCoins, 0)                         AS EntryFee,
                 COALESCE(c.PrizeCoins, 0)                            AS PrizePool,
-                CAST(COALESCE(c.RequiredTierOrder, 1) * 2 AS INT)    AS AiDifficulty,
-                CAST(3 AS INT)                                       AS TotalRaces,
-                COALESCE(cs.TotalPoints, 0)                          AS TotalPoints
+                LEAST(10, c.RequiredTierOrder * 2 + COALESCE(cs.CompletedRounds, 0)) AS AiDifficulty,
+                @TotalRaces                                         AS TotalRaces,
+                CASE WHEN cs.IsChampion = 1 THEN N'Champion'
+                     WHEN cs.CompletedRounds = @TotalRaces THEN N'Finished'
+                     WHEN cs.StandingId IS NULL AND c.IsUnlockedByDefault = 0
+                        AND c.RequiredTierOrder > COALESCE(t.TierOrder, 1) THEN N'Locked'
+                     WHEN cs.StandingId IS NULL THEN N'Open'
+                     ELSE CONCAT(cs.CompletedRounds, N' / ', @TotalRaces, N' finished') END AS Status,
+                CASE WHEN cs.CompletedRounds = 0 AND cs.IsChampion = 0 THEN 0
+                     ELSE COALESCE(cs.TotalPoints, 0) END             AS TotalPoints,
+                CASE WHEN cs.CompletedRounds = 0 AND cs.IsChampion = 0 THEN cs.TotalPoints
+                     ELSE 0 END                                     AS LegacyPoints
             FROM ChampionshipCups c
             LEFT JOIN CupStandings cs
                 ON cs.CupId = c.CupId AND cs.PlayerId = @PlayerId
+            JOIN Players p ON p.PlayerId = @PlayerId
+            LEFT JOIN Tiers t ON t.TierId = p.CurrentTierId
             ORDER BY COALESCE(c.RequiredTierOrder, 1), c.CupId;", conn);
 
         cmd.Parameters.AddWithValue("@PlayerId", playerId);
+        cmd.Parameters.AddWithValue("@TotalRaces", RoundCount);
 
         using var adapter = new SqlDataAdapter(cmd);
         var dt = new DataTable();
@@ -43,9 +59,17 @@ public class CupRepository
 
         try
         {
+            using var player = new SqlCommand(@"
+                SELECT COALESCE(t.TierOrder, 1) FROM Players p WITH (UPDLOCK)
+                LEFT JOIN Tiers t ON t.TierId = p.CurrentTierId
+                WHERE p.PlayerId = @PlayerId;", conn, tx);
+            player.Parameters.AddWithValue("@PlayerId", playerId);
+            if (player.ExecuteScalar() is not int playerTier)
+                throw new InvalidOperationException("Your player profile could not be found.");
+
             using var checkCmd = new SqlCommand(@"
                 SELECT StandingId
-                FROM CupStandings
+                FROM CupStandings WITH (UPDLOCK, HOLDLOCK)
                 WHERE CupId = @CupId AND PlayerId = @PlayerId;", conn, tx);
             checkCmd.Parameters.AddWithValue("@CupId", cupId);
             checkCmd.Parameters.AddWithValue("@PlayerId", playerId);
@@ -55,12 +79,15 @@ public class CupRepository
 
             int fee = 0;
             using (var feeCmd = new SqlCommand(
-                "SELECT COALESCE(EntryFeeCoins, 0) FROM ChampionshipCups WHERE CupId = @CupId;", conn, tx))
+                @"SELECT EntryFeeCoins FROM ChampionshipCups WHERE CupId = @CupId
+                    AND (IsUnlockedByDefault = 1 OR RequiredTierOrder <= @Tier);", conn, tx))
             {
                 feeCmd.Parameters.AddWithValue("@CupId", cupId);
+                feeCmd.Parameters.AddWithValue("@Tier", playerTier);
                 object? feeObj = feeCmd.ExecuteScalar();
-                if (feeObj != null && feeObj != DBNull.Value)
-                    fee = Convert.ToInt32(feeObj);
+                if (feeObj is not int entryFee)
+                    throw new InvalidOperationException("This cup is unavailable at your current rank.");
+                fee = entryFee;
             }
 
             if (fee > 0)
@@ -104,24 +131,27 @@ public class CupRepository
                 cs.CupId,
                 c.CupName,
                 COALESCE(cs.TotalPoints, 0)                          AS TotalPoints,
-                CAST(1 AS INT)                                       AS CurrentRound,
-                CAST(3 AS INT)                                       AS TotalRaces,
+                CASE WHEN cs.IsChampion = 1 THEN @TotalRaces + 1
+                     ELSE cs.CompletedRounds + 1 END                 AS CurrentRound,
+                @TotalRaces                                         AS TotalRaces,
                 COALESCE(t.TrackId, 1)                               AS TrackId,
                 COALESCE(t.TrackName, N'City Circuit')               AS TrackName,
                 CAST(COALESCE(t.TrackLengthMeters, 1500) AS FLOAT)   AS LengthMeters,
                 CAST(COALESCE(t.DifficultyRating, 3) AS INT)         AS CornerCount,
-                CAST(COALESCE(t.DifficultyRating, 3) AS INT)         AS AiDifficulty
+                LEAST(10, c.RequiredTierOrder * 2 + cs.CompletedRounds) AS AiDifficulty
             FROM CupStandings cs
             INNER JOIN ChampionshipCups c ON c.CupId = cs.CupId
             OUTER APPLY (
-                SELECT TOP 1 TrackId, TrackName, TrackLengthMeters, DifficultyRating
-                FROM Tracks
-                ORDER BY TrackId
+                SELECT TrackId, TrackName, TrackLengthMeters, DifficultyRating
+                FROM (SELECT *, ROW_NUMBER() OVER (ORDER BY TrackId) AS TrackIndex,
+                    COUNT(*) OVER () AS TrackCount FROM Tracks) ranked
+                WHERE TrackIndex = cs.CompletedRounds % TrackCount + 1
             ) t
             WHERE cs.StandingId = @EntryId AND cs.PlayerId = @PlayerId;", conn);
 
         cmd.Parameters.AddWithValue("@EntryId", entryId);
         cmd.Parameters.AddWithValue("@PlayerId", playerId);
+        cmd.Parameters.AddWithValue("@TotalRaces", RoundCount);
 
         using var adapter = new SqlDataAdapter(cmd);
         var dt = new DataTable();
@@ -131,75 +161,5 @@ public class CupRepository
             throw new InvalidOperationException("Cup entry not found.");
 
         return dt.Rows[0];
-    }
-
-    public DataRow FinishCup(int entryId, int playerId)
-    {
-        using var conn = DbHelper.GetConnection();
-        conn.Open();
-        using var tx = conn.BeginTransaction();
-
-        try
-        {
-            int cupId = 0;
-            int totalPoints = 0;
-            int prizeCoins = 0;
-
-            using (var infoCmd = new SqlCommand(@"
-                SELECT cs.CupId, COALESCE(cs.TotalPoints, 0), COALESCE(c.PrizeCoins, 0)
-                FROM CupStandings cs
-                INNER JOIN ChampionshipCups c ON c.CupId = cs.CupId
-                WHERE cs.StandingId = @EntryId AND cs.PlayerId = @PlayerId;", conn, tx))
-            {
-                infoCmd.Parameters.AddWithValue("@EntryId", entryId);
-                infoCmd.Parameters.AddWithValue("@PlayerId", playerId);
-                using var reader = infoCmd.ExecuteReader();
-                if (!reader.Read())
-                    throw new InvalidOperationException("Cup entry not found.");
-
-                cupId = reader.GetInt32(0);
-                totalPoints = reader.GetInt32(1);
-                prizeCoins = reader.GetInt32(2);
-            }
-
-            bool isChampion = totalPoints >= 15;
-            if (prizeCoins > 0)
-            {
-                using var coinCmd = new SqlCommand(@"
-                    UPDATE Players
-                    SET Coins = COALESCE(Coins, 0) + @Prize
-                    WHERE PlayerId = @PlayerId;", conn, tx);
-                coinCmd.Parameters.AddWithValue("@Prize", prizeCoins);
-                coinCmd.Parameters.AddWithValue("@PlayerId", playerId);
-                coinCmd.ExecuteNonQuery();
-            }
-
-            using (var updCmd = new SqlCommand(@"
-                UPDATE CupStandings
-                SET IsChampion = @IsChampion, UpdatedAt = SYSUTCDATETIME()
-                WHERE StandingId = @EntryId AND PlayerId = @PlayerId;", conn, tx))
-            {
-                updCmd.Parameters.AddWithValue("@IsChampion", isChampion ? 1 : 0);
-                updCmd.Parameters.AddWithValue("@EntryId", entryId);
-                updCmd.Parameters.AddWithValue("@PlayerId", playerId);
-                updCmd.ExecuteNonQuery();
-            }
-
-            tx.Commit();
-
-            var dt = new DataTable();
-            dt.Columns.Add("CupId", typeof(int));
-            dt.Columns.Add("TotalPoints", typeof(int));
-            dt.Columns.Add("MaxPoints", typeof(int));
-            dt.Columns.Add("FinalRank", typeof(int));
-            dt.Columns.Add("PrizeCoins", typeof(int));
-            dt.Rows.Add(cupId, totalPoints, 30, isChampion ? 1 : 2, prizeCoins);
-            return dt.Rows[0];
-        }
-        catch
-        {
-            tx.Rollback();
-            throw;
-        }
     }
 }

@@ -72,17 +72,23 @@ public class GarageForm : Form
         _pnlCarPreview.Paint += (s, e) => DrawCarPreview(e.Graphics, _pnlCarPreview.ClientRectangle);
         Controls.Add(_pnlCarPreview);
 
-        _btnEquip  = FormUi.AddButton(this, "Equip car", 20, 470, 150);
-        _btnEngine = FormUi.AddButton(this, "Upgrade Engine", 185, 470, 170);
-        _btnTire   = FormUi.AddButton(this, "Upgrade Tires", 370, 470, 170);
-        _btnNitro  = FormUi.AddButton(this, "Upgrade Nitro", 555, 470, 170);
-        _btnSell   = FormUi.AddButton(this, "Sell car", 740, 470, 140, primary: false);
-        var btnClose = FormUi.AddButton(this, "Back", 20, 530, 150, primary: false);
+        const int actionHeight = 54;
+        _btnEquip  = FormUi.AddButton(this, "Equip car", 20, 470, 150, height: actionHeight);
+        _btnEngine = FormUi.AddButton(this, "Upgrade Engine", 185, 470, 170, height: actionHeight);
+        _btnTire   = FormUi.AddButton(this, "Upgrade Tires", 370, 470, 170, height: actionHeight);
+        _btnNitro  = FormUi.AddButton(this, "Upgrade Nitro", 555, 470, 170, height: actionHeight);
+        _btnSell   = FormUi.AddButton(this, "Sell car", 740, 470, 140, height: actionHeight, primary: false);
+        var btnClose = FormUi.AddButton(this, "Back", 20, 540, 150, primary: false);
+
+        foreach (var upgrade in new[] { _btnEngine, _btnTire, _btnNitro })
+            upgrade.UseCompatibleTextRendering = true;
 
         // Equipped column is shown as a text badge instead of a checkbox.
         _grid.CellFormatting += Grid_CellFormatting;
 
-        _grid.SelectionChanged += (s, e) => UpdatePreview();
+        _grid.SelectionChanged += (_, _) => UpdatePreview();
+        _grid.DataBindingComplete += (_, _) => UpdatePreview();
+        Shown += (_, _) => UpdatePreview();
         _btnEquip.Click  += (s, e) => Act(r => _repo.EquipCar(Session.Id, (int)r["PlayerCarId"]));
         _btnEngine.Click += (s, e) => Act(r => _repo.UpgradeCar(Session.Id, (int)r["PlayerCarId"], "Engine"));
         _btnTire.Click   += (s, e) => Act(r => _repo.UpgradeCar(Session.Id, (int)r["PlayerCarId"], "Tire"));
@@ -127,15 +133,19 @@ public class GarageForm : Form
             e.Value = equipped ? "✔ EQUIPPED" : "";
             e.FormattingApplied = true;
         }
-        if (equipped)
-            e.CellStyle.ForeColor = Color.FromArgb(80, 220, 130);
+        if (equipped && e.CellStyle is { } style)
+            style.ForeColor = Color.FromArgb(80, 220, 130);
     }
 
     private void LoadData()
     {
+        int? selectedId = FormUi.SelectedRow(_grid)?.Field<int>("PlayerCarId");
         try
         {
-            _grid.DataSource = _repo.GetGarage(Session.Id);
+            DataTable cars = _repo.GetGarage(Session.Id);
+            cars.DefaultView.Sort = "IsEquipped DESC, ModelName ASC";
+            Session.Coins = _repo.GetCoins(Session.Id);
+            _grid.DataSource = cars;
             FormUi.HideColumns(_grid, "PlayerId", "PlayerCarId", "CarId", "Price", "BaseSpeed", "BaseHandling",
                 "BaseNitro", "EngineCost", "TireCost", "NitroCost", "IsEquipped");
             FormUi.Header(_grid, "ModelName", "Car");
@@ -147,8 +157,17 @@ public class GarageForm : Form
             if (!_grid.Columns.Contains("Status"))
                 _grid.Columns.Add("Status", "Equipped");
 
-            Session.Coins = _repo.GetCoins(Session.Id);
-            _lblCoins.Text = $"Coins: {Session.Coins}";
+            if (selectedId is int id)
+            {
+                foreach (DataGridViewRow item in _grid.Rows)
+                {
+                    if (item.DataBoundItem is not DataRowView car || car.Row.Field<int>("PlayerCarId") != id)
+                        continue;
+                    _grid.CurrentCell = item.Cells["ModelName"];
+                    break;
+                }
+            }
+            _lblCoins.Text = $"Coins: {Session.Coins:N0}";
         }
         catch (Exception ex)
         {
@@ -172,7 +191,7 @@ public class GarageForm : Form
         DataRow? row = FormUi.SelectedRow(_grid);
         if (row == null) { FormUi.Error("Select a car first."); return; }
 
-        if (_grid.Rows.Count <= 1)
+        if (!CanSellCar)
         {
             FormUi.Error("You can't sell your last car.");
             return;
@@ -187,13 +206,16 @@ public class GarageForm : Form
         Act(r => _repo.SellCar(Session.Id, (int)r["PlayerCarId"]));
     }
 
+    private bool CanSellCar => _grid.DataSource is DataTable { Rows.Count: > 1 };
+
     /// <summary>Refreshes buttons, info text and stat bars for the selected car.</summary>
     private void UpdatePreview()
     {
         DataRow? row = FormUi.SelectedRow(_grid);
-        bool has = row != null;
-        _btnEquip.Enabled = has;
-        _btnSell.Enabled = has && _grid.Rows.Count > 1;   // last car can never be sold
+        bool equipped = row?.Field<bool>("IsEquipped") == true;
+        _btnEquip.Text = equipped ? "Equipped" : "Equip car";
+        _btnEquip.Enabled = row != null && !equipped;
+        _btnSell.Enabled = row != null && CanSellCar;
 
         if (row == null)
         {
@@ -211,7 +233,7 @@ public class GarageForm : Form
         _car = car;
         _previewColor = GetCarColor(car);
 
-        _lblInfo.Text = $"{car}" + (_grid.Rows.Count <= 1 ? "   (your last car can't be sold)" : "");
+        _lblInfo.Text = CanSellCar ? car.ToString() : $"{car}   (your last car can't be sold)";
 
         FillBar(_bars[0], "Engine (top speed)", "km/h", car, c => c.EngineLevel, c => c.EngineLevel++,
             c => c.TopSpeed * 3.6);
@@ -220,18 +242,18 @@ public class GarageForm : Form
         FillBar(_bars[2], "Nitro (duration)", "s", car, c => c.NitroLevel, c => c.NitroLevel++,
             c => c.NitroSeconds);
 
-        SetUpgradeButton(_btnEngine, "Engine", car.EngineLevel, row, "EngineCost");
-        SetUpgradeButton(_btnTire,   "Tires",  car.TireLevel,   row, "TireCost");
-        SetUpgradeButton(_btnNitro,  "Nitro",  car.NitroLevel,  row, "NitroCost");
+        SetUpgradeButton(_btnEngine, "Engine", _bars[0], row, "EngineCost");
+        SetUpgradeButton(_btnTire,   "Tires",  _bars[1], row, "TireCost");
+        SetUpgradeButton(_btnNitro,  "Nitro",  _bars[2], row, "NitroCost");
 
         _pnlStats.Invalidate();
         _pnlCarPreview.Invalidate();
     }
 
     /// <summary>Button text shows the cost; disabled at MAX level or when coins are short.</summary>
-    private static void SetUpgradeButton(Button btn, string name, int level, DataRow row, string costColumn)
+    private static void SetUpgradeButton(Button btn, string name, StatBar stat, DataRow row, string costColumn)
     {
-        if (level >= Vehicle.MaxUpgradeLevel)
+        if (stat.IsMax)
         {
             btn.Text = $"{name} MAX";
             btn.Enabled = false;
@@ -239,16 +261,9 @@ public class GarageForm : Form
         }
 
         int cost = row[costColumn] == DBNull.Value ? 0 : Convert.ToInt32(row[costColumn]);
-        if (Session.Coins >= cost)
-        {
-            btn.Text = $"Upgrade {name} ({cost})";
-            btn.Enabled = true;
-        }
-        else
-        {
-            btn.Text = $"{name}: need {cost - Session.Coins} more";
-            btn.Enabled = false;
-        }
+        btn.Enabled = Session.Coins >= cost;
+        string price = btn.Enabled ? $"{cost:N0} coins" : $"{cost:N0} coins · need {cost - Session.Coins:N0}";
+        btn.Text = $"{name} +{stat.Next - stat.Current:F1} {stat.Unit}\r\n{price}";
     }
 
     private static void FillBar(StatBar bar, string label, string unit, Vehicle car,

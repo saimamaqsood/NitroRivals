@@ -74,11 +74,12 @@ public class AuthService
         return LoginResult.InvalidCredentials;
     }
 
-    /// <summary>Gives the seeded 'admin' account a real password (Admin@123) on first run.</summary>
-    public void EnsureAdminSeeded()
+    public void SetAdminPassword(string? password)
     {
-        byte[] hash = PasswordHasher.HashPassword("Admin@123", out byte[] salt);
-        _repo.SeedAdminPassword(hash, salt);
+        if (string.IsNullOrWhiteSpace(password) || password.Length < 12)
+            throw new ArgumentException("Set NITRO_RIVALS_ADMIN_PASSWORD to a password of at least 12 characters.");
+        byte[] hash = PasswordHasher.HashPassword(password, out byte[] salt);
+        _repo.SetAdminPassword(hash, salt);
     }
 
     private static bool IsValidEmail(string email)

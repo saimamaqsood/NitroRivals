@@ -1,16 +1,33 @@
-USE NitroRivals;
+-- Run on the game database.
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
 GO
 
-/* Adds: sp_VerifyOtp, sp_ResendOtp, sp_GetPlayerLogin, sp_GetAdminLogin, sp_SeedAdminPassword */
+CREATE OR ALTER PROCEDURE dbo.sp_RegisterPlayer
+    @Username NVARCHAR(50), @Email NVARCHAR(100),
+    @PwdHash VARBINARY(64), @PwdSalt VARBINARY(32), @OtpHash VARBINARY(64)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    SET ARITHABORT ON;
+    BEGIN TRANSACTION;
+    IF EXISTS (SELECT 1 FROM Players WITH (UPDLOCK, HOLDLOCK) WHERE Username = @Username)
+        THROW 50001, 'This username is already in use.', 1;
+    IF EXISTS (SELECT 1 FROM Players WITH (UPDLOCK, HOLDLOCK) WHERE Email = @Email)
+        THROW 50002, 'This email is already in use.', 1;
 
-DROP PROCEDURE IF EXISTS sp_VerifyOtp;
-DROP PROCEDURE IF EXISTS sp_ResendOtp;
-DROP PROCEDURE IF EXISTS sp_GetPlayerLogin;
-DROP PROCEDURE IF EXISTS sp_GetAdminLogin;
-DROP PROCEDURE IF EXISTS sp_SeedAdminPassword;
+    INSERT Players (Username, Email, PwdHash, PwdSalt)
+    VALUES (@Username, @Email, @PwdHash, @PwdSalt);
+    DECLARE @PlayerId INT = SCOPE_IDENTITY();
+    INSERT OtpCodes (PlayerId, CodeHash, ExpiresAt)
+    VALUES (@PlayerId, @OtpHash, DATEADD(MINUTE, 5, GETDATE()));
+    COMMIT TRANSACTION;
+    SELECT @PlayerId;
+END;
 GO
 
-CREATE PROCEDURE sp_VerifyOtp
+CREATE OR ALTER PROCEDURE dbo.sp_VerifyOtp
     @PlayerId INT,
     @OtpHash  VARBINARY(64)
 AS
@@ -18,7 +35,8 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    IF NOT EXISTS (SELECT 1 FROM Players WHERE PlayerId = @PlayerId)
+    BEGIN TRANSACTION;
+    IF NOT EXISTS (SELECT 1 FROM Players WITH (UPDLOCK) WHERE PlayerId = @PlayerId)
         THROW 50014, 'Player not found.', 1;
     IF EXISTS (SELECT 1 FROM Players WHERE PlayerId = @PlayerId AND IsVerified = 1)
         THROW 50015, 'Account is already verified.', 1;
@@ -38,6 +56,7 @@ BEGIN
     IF @Stored <> @OtpHash
     BEGIN
         UPDATE OtpCodes SET Attempts = Attempts + 1 WHERE OtpId = @OtpId;
+        COMMIT TRANSACTION;
 
         -- 3rd wrong attempt: block immediately
         IF @Attempts + 1 >= 3
@@ -49,26 +68,22 @@ BEGIN
         THROW 50013, @Msg, 1;
     END
 
-    BEGIN TRANSACTION;
-
         UPDATE OtpCodes SET IsUsed = 1 WHERE OtpId = @OtpId;
 
-        -- UPDATE (not INSERT) so trg_CoinLog records the starting grant
-        UPDATE Players SET IsVerified = 1, Coins = Coins + 500
+    UPDATE Players SET IsVerified = 1, Coins = Coins + 500,
+        CurrentTierId = COALESCE(CurrentTierId, (SELECT TOP 1 TierId FROM Tiers ORDER BY TierOrder))
         WHERE PlayerId = @PlayerId;
 
-        DECLARE @StarterCarId INT = (SELECT TOP 1 CarId FROM Cars WHERE Price = 0 ORDER BY CarId);
-        INSERT INTO PlayerCars (PlayerId, CarId, IsEquipped)
-        VALUES (@PlayerId, @StarterCarId, 1);
-
-        INSERT INTO PlayerLevelProgress (PlayerId, LevelId, IsUnlocked)
-        SELECT @PlayerId, LevelId, 1 FROM Levels WHERE LevelNumber = 1;
+    DECLARE @StarterCarId INT = (SELECT TOP 1 VehicleId FROM Vehicles WHERE UnlockPriceCoins = 0 ORDER BY VehicleId);
+    IF @StarterCarId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM PlayerVehicles WHERE PlayerId = @PlayerId)
+        INSERT INTO PlayerVehicles (PlayerId, VehicleId, UpgradeLevel, IsEquipped)
+        VALUES (@PlayerId, @StarterCarId, 0, 1);
 
     COMMIT TRANSACTION;
 END;
 GO
 
-CREATE PROCEDURE sp_ResendOtp
+CREATE OR ALTER PROCEDURE dbo.sp_ResendOtp
     @PlayerId INT,
     @OtpHash  VARBINARY(64)
 AS
@@ -76,12 +91,12 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    IF NOT EXISTS (SELECT 1 FROM Players WHERE PlayerId = @PlayerId)
+    BEGIN TRANSACTION;
+    IF NOT EXISTS (SELECT 1 FROM Players WITH (UPDLOCK) WHERE PlayerId = @PlayerId)
         THROW 50014, 'Player not found.', 1;
     IF EXISTS (SELECT 1 FROM Players WHERE PlayerId = @PlayerId AND IsVerified = 1)
         THROW 50015, 'Account is already verified.', 1;
 
-    BEGIN TRANSACTION;
         UPDATE OtpCodes SET IsUsed = 1 WHERE PlayerId = @PlayerId AND IsUsed = 0;
         INSERT INTO OtpCodes (PlayerId, CodeHash, ExpiresAt)
         VALUES (@PlayerId, @OtpHash, DATEADD(MINUTE, 5, GETDATE()));
@@ -89,33 +104,20 @@ BEGIN
 END;
 GO
 
-CREATE PROCEDURE sp_GetPlayerLogin @Username NVARCHAR(50)
+CREATE OR ALTER PROCEDURE dbo.sp_GetPlayerLogin @Username NVARCHAR(50)
 AS
 BEGIN
     SET NOCOUNT ON;
     SELECT PlayerId, Username, Email, PwdHash, PwdSalt, IsVerified, Coins
-    FROM Players WHERE Username = @Username;
+    FROM Players WHERE Username = @Username AND PwdHash IS NOT NULL AND PwdSalt IS NOT NULL;
 END;
 GO
 
-CREATE PROCEDURE sp_GetAdminLogin @Username NVARCHAR(50)
+CREATE OR ALTER PROCEDURE dbo.sp_GetAdminLogin @Username NVARCHAR(50)
 AS
 BEGIN
     SET NOCOUNT ON;
     SELECT AdminId, Username, PwdHash, PwdSalt
-    FROM Admins WHERE Username = @Username;
-END;
-GO
-
-/* Called by the app at startup. Only changes the admin password while it is
-   still the 0x00 placeholder from standalone.sql, so it is safe to call every time. */
-CREATE PROCEDURE sp_SeedAdminPassword
-    @PwdHash VARBINARY(64),
-    @PwdSalt VARBINARY(32)
-AS
-BEGIN
-    SET NOCOUNT ON;
-    UPDATE Admins SET PwdHash = @PwdHash, PwdSalt = @PwdSalt
-    WHERE Username = 'admin' AND PwdHash = 0x00;
+    FROM Admins WHERE Username = @Username AND PwdHash <> 0x00;
 END;
 GO

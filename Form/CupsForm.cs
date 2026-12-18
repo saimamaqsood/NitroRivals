@@ -14,6 +14,9 @@ public class CupsForm : Form
     private readonly GarageRepository _garage = new();
     private readonly DataGridView _grid;
     private readonly Label _lblCoins;
+    private readonly Label _lblHint;
+    private readonly Button _btnEnter;
+    private readonly Button _btnRace;
 
     public CupsForm()
     {
@@ -36,7 +39,7 @@ public class CupsForm : Form
 
         var sub = FormUi.AddLabel(
             this,
-            "Pay the entry fee, race every round, win prize coins. Higher tiers unlock after a podium.",
+            $"Win the prize with {CupRepository.ChampionPoints} cup points in {CupRepository.RoundCount} rounds. Higher cups unlock with rank points.",
             30,
             58,
             9.5f,
@@ -56,7 +59,7 @@ public class CupsForm : Form
 
         _lblCoins = new Label
         {
-            Text = "🪙 Coins: 0",
+            Text = "Coins: 0",
             ForeColor = Theme.Lime,
             BackColor = Color.Transparent,
             Font = new Font("Segoe UI", 11f, FontStyle.Bold),
@@ -80,33 +83,39 @@ public class CupsForm : Form
         _grid = FormUi.AddGrid(gridCard, 16, 16, 852, 324);
 
         // Action Buttons
-        var btnEnter = FormUi.AddButton(this, "ENTER CUP", 28, 460, 175, height: 44);
-        Theme.StyleButton(btnEnter, Theme.Cyan, Theme.Background, Theme.CyanHover);
-        btnEnter.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+        _btnEnter = FormUi.AddButton(this, "ENTER CUP", 28, 460, 175, height: 44);
+        Theme.StyleButton(_btnEnter, Theme.Cyan, Theme.Background, Theme.CyanHover);
+        _btnEnter.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
 
-        var btnRace = FormUi.AddButton(this, "RACE NEXT ROUND    [ENTER]", 217, 460, 245, height: 44);
-        Theme.StyleButton(btnRace, Theme.Lime, Theme.Background, ControlPaint.Light(Theme.Lime));
-        btnRace.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+        _btnRace = FormUi.AddButton(this, "RACE NEXT ROUND    [ENTER]", 217, 460, 245, height: 44);
+        Theme.StyleButton(_btnRace, Theme.Lime, Theme.Background, ControlPaint.Light(Theme.Lime));
+        _btnRace.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
 
         var btnClose = FormUi.AddButton(this, "BACK    [ESC]", 476, 460, 160, height: 44, primary: false);
         Theme.StyleButton(btnClose, Theme.Panel, Theme.Text, Theme.PurpleHover);
         btnClose.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
 
-        var lblHint = FormUi.AddLabel(
+        _lblHint = FormUi.AddLabel(
             this,
             "Double-click an entered cup to race its next round.",
-            650,
-            472,
+            28,
+            518,
             9f,
             muted: true);
-        lblHint.Font = new Font(lblHint.Font, FontStyle.Italic);
+        _lblHint.Font = new Font(_lblHint.Font, FontStyle.Italic);
 
-        AcceptButton = btnRace;
+        AcceptButton = _btnRace;
         CancelButton = btnClose;
 
-        btnEnter.Click += (_, _) => EnterSelected();
-        btnRace.Click += (_, _) => RaceNextRound();
-        _grid.CellDoubleClick += (_, _) => RaceNextRound();
+        _btnEnter.Click += (_, _) => EnterSelected();
+        _btnRace.Click += (_, _) => RaceNextRound();
+        _grid.CellDoubleClick += (_, e) =>
+        {
+            if (e.RowIndex >= 0 && _btnRace.Enabled) RaceNextRound();
+        };
+        _grid.SelectionChanged += (_, _) => UpdateActions();
+        _grid.DataBindingComplete += (_, _) => UpdateActions();
+        Shown += (_, _) => UpdateActions();
         btnClose.Click += (_, _) => Close();
 
         LoadData();
@@ -114,25 +123,55 @@ public class CupsForm : Form
 
     private void LoadData()
     {
+        int? selectedId = FormUi.SelectedRow(_grid)?.Field<int>("CupId");
         try
         {
             _grid.DataSource = _repo.GetCups(Session.Id);
-            FormUi.HideColumns(_grid, "CupId", "EntryId", "CurrentRound");
-            FormUi.Header(_grid, "CupName", "Cup");
-            FormUi.Header(_grid, "TierLevel", "Tier");
+            FormUi.HideColumns(_grid, "CupId", "EntryId", "CurrentRound", "LegacyPoints");
+            FormUi.Header(_grid, "CupName", "Cup", 175);
+            FormUi.Header(_grid, "TierLevel", "Tier", 55);
             FormUi.Header(_grid, "EntryFee", "Entry fee");
             FormUi.Header(_grid, "PrizePool", "Prize pool");
-            FormUi.Header(_grid, "AiDifficulty", "AI");
-            FormUi.Header(_grid, "TotalRaces", "Rounds");
+            FormUi.Header(_grid, "AiDifficulty", "AI", 55);
+            FormUi.Header(_grid, "TotalRaces", "Rounds", 70);
             FormUi.Header(_grid, "TotalPoints", "Points");
+            if (selectedId is int id)
+            {
+                foreach (DataGridViewRow item in _grid.Rows)
+                {
+                    if (item.DataBoundItem is not DataRowView cup || cup.Row.Field<int>("CupId") != id) continue;
+                    _grid.CurrentCell = item.Cells["CupName"];
+                    break;
+                }
+            }
 
             Session.Coins = _garage.GetCoins(Session.Id);
-            _lblCoins.Text = $"🪙 Coins: {Session.Coins:N0}";
+            _lblCoins.Text = $"Coins: {Session.Coins:N0}";
         }
         catch (Exception ex)
         {
             FormUi.Error("Could not load cups: " + ex.Message);
         }
+        UpdateActions();
+    }
+
+    private void UpdateActions()
+    {
+        DataRow? row = FormUi.SelectedRow(_grid);
+        string? status = row?.Field<string>("Status");
+        _btnEnter.Enabled = status == "Open";
+        _btnRace.Enabled = row != null && !row.IsNull("EntryId") &&
+            row.Field<int>("CurrentRound") <= row.Field<int>("TotalRaces");
+        int oldPoints = row?.Field<int>("LegacyPoints") ?? 0;
+        _lblHint.Text = status switch
+        {
+            "Locked" => $"Reach tier {row!.Field<int>("TierLevel")} to enter this cup.",
+            "Open" => "Enter this cup to unlock round 1.",
+            "Champion" or "Finished" => "All rounds in this cup are complete.",
+            _ when oldPoints > 0 => $"{oldPoints} points from the previous cup format. This run starts at 0.",
+            _ when _btnRace.Enabled => "Double-click the selected cup to race its next round.",
+            _ => "Select a cup to see its status."
+        };
     }
 
     private void EnterSelected()
@@ -165,54 +204,35 @@ public class CupsForm : Form
             int round = (int)info["CurrentRound"];
             int total = (int)info["TotalRaces"];
 
-            if (round <= total)
+            if (round > total)
             {
-                double length = Convert.ToDouble(info["LengthMeters"]);
-                int difficulty = (int)info["AiDifficulty"];
-
-                var request = new RaceRequest
-                {
-                    Mode = RaceModes.Cup,
-                    Title = $"{info["CupName"]} - round {round} of {total}",
-                    TrackId = (int)info["TrackId"],
-                    TrackName = (string)info["TrackName"],
-                    LengthMeters = length,
-                    CornerCount = (int)info["CornerCount"],
-                    HurdleCount = (int)(length / 200),
-                    AiDifficulty = difficulty,
-                    LevelNumber = difficulty,
-                    CupEntryId = entryId,
-                    RoundNumber = round
-                };
-
-                if (RaceForm.Launch(this, request) == null)
-                {
-                    LoadData();
-                    return;
-                }
-                info = _repo.GetCupEntry(entryId, Session.Id);
-                round = (int)info["CurrentRound"];
+                FormUi.Info("This cup is already complete.");
+                return;
             }
 
-            if (round > total)
-                FinishCup(entryId);
+            double length = Convert.ToDouble(info["LengthMeters"]);
+            int difficulty = (int)info["AiDifficulty"];
+            var request = new RaceRequest
+            {
+                Mode = RaceModes.Cup,
+                Title = $"{info["CupName"]} - round {round} of {total}",
+                TrackId = (int)info["TrackId"],
+                TrackName = (string)info["TrackName"],
+                LengthMeters = length,
+                CornerCount = (int)info["CornerCount"],
+                HurdleCount = Math.Max(4, (int)(length / 180) + round - 1),
+                AiDifficulty = difficulty,
+                LevelNumber = difficulty,
+                CupEntryId = entryId,
+                RoundNumber = round
+            };
+
+            RaceForm.Launch(this, request);
         }
         catch (Exception ex)
         {
             FormUi.Error(ex.Message);
         }
         LoadData();
-    }
-
-    private void FinishCup(int entryId)
-    {
-        DataRow result = _repo.FinishCup(entryId, Session.Id);
-        int rank = (int)result["FinalRank"];
-        int prize = (int)result["PrizeCoins"];
-
-        FormUi.Info(
-            $"Cup finished!\n\nPoints: {result["TotalPoints"]} / {result["MaxPoints"]}\n" +
-            $"Final rank: {rank}\nPrize: {prize} coins" +
-            (rank <= 3 ? "\n\nPodium! The next tier is now unlocked." : ""));
     }
 }
