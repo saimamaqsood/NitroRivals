@@ -1,3 +1,5 @@
+
+using NitroRivals.Hurdles;
 using NitroRivals.Models;
 
 namespace NitroRivals.Drivers;
@@ -8,23 +10,42 @@ namespace NitroRivals.Drivers;
 /// </summary>
 public abstract class DriverBase : IDriver
 {
-    private const double Acceleration = 18.0;   // m/s^2
-    private const double Braking = 45.0;        // m/s^2
+    private const double Acceleration = 18.0;
+    private const double Braking = 45.0;
 
     private readonly HashSet<Hurdle> _hitHurdles = new();
     private double _elapsed;
     private double _stunTimer;
     private double _stunMultiplier = 1.0;
     private int _lane = 1;
-    public void SetLane(int lane)
-    {
-        Lane = lane;
-    }
+    private double _jumpTimer;
+    private double _boostTimer;
+    private const double JumpTime = 1.1;
+
+    public void SetLane(int lane) => Lane = lane;
 
     public void HoldBehind(double distance, double speed)
     {
         Distance = Math.Max(0, distance);
-        Speed = Math.Max(0, speed);
+        Speed = Math.Min(Speed, speed);
+    }
+
+    public bool IsJumping => _jumpTimer > 0;
+    public bool IsBoosted => _boostTimer > 0;
+
+    private double _magnetTimer;
+    public int ShieldCharges { get; private set; }
+    public int ExtraLives { get; private set; }
+    public bool MagnetActive => _magnetTimer > 0;
+    public double MagnetSeconds => _magnetTimer;
+
+    public double JumpHeight => IsJumping
+        ? Math.Sin(Math.PI * (1 - _jumpTimer / JumpTime))
+        : 0;
+
+    public void Jump()
+    {
+        if (!IsJumping && Speed > 5) _jumpTimer = JumpTime;
     }
 
     protected DriverBase(string name, Vehicle vehicle)
@@ -52,11 +73,9 @@ public abstract class DriverBase : IDriver
         protected set => _lane = Math.Clamp(value, 0, Track.LaneCount - 1);
     }
 
-    /// <summary>1.0 = full vehicle speed. AI drivers go below this on low difficulty.</summary>
     protected virtual double SpeedFactor => 1.0;
-
-    /// <summary>1.0 = perfect cornering.</summary>
     protected virtual double CornerSkill => 1.0;
+    protected virtual double Throttle => 1.0;
 
     protected abstract bool WantsNitro(double dt, RaceContext context);
 
@@ -71,11 +90,12 @@ public abstract class DriverBase : IDriver
             HitFlashTimer = Math.Max(0, HitFlashTimer - dt);
 
         UpdateLane(dt, context);
+        _jumpTimer = Math.Max(0, _jumpTimer - dt);
+        _boostTimer = Math.Max(0, _boostTimer - dt);
+        _magnetTimer = Math.Max(0, _magnetTimer - dt);
 
-        // 1. Target speed from the car's stats
         double target = Vehicle.TopSpeed * SpeedFactor;
 
-        // 2. Nitro
         bool nitro = NitroRemaining > 0 && WantsNitro(dt, context);
         IsNitroActive = nitro;
         if (nitro)
@@ -84,18 +104,18 @@ public abstract class DriverBase : IDriver
             NitroRemaining = Math.Max(0, NitroRemaining - dt);
         }
 
-        // 3. Corners slow the car down
         if (context.Track.IsInCorner(Distance))
             target = Math.Min(target, Vehicle.CalculateCornerSpeed(target) * CornerSkill);
 
-        // 4. Recent hurdle hit slows the car
         if (_stunTimer > 0)
         {
             target *= _stunMultiplier;
             _stunTimer = Math.Max(0, _stunTimer - dt);
         }
 
-        // 5. Accelerate or brake towards the target
+        target *= Throttle;
+        if (IsBoosted) target *= 1.45;
+
         Speed = Speed < target
             ? Math.Min(target, Speed + Acceleration * dt)
             : Math.Max(target, Speed - Braking * dt);
@@ -105,7 +125,6 @@ public abstract class DriverBase : IDriver
 
         CheckHurdles(before, context);
 
-        // 6. Finish line
         double length = context.Track.LengthMeters;
         if (Distance >= length)
         {
@@ -121,14 +140,56 @@ public abstract class DriverBase : IDriver
     {
         foreach (Hurdle h in context.Hurdles)
         {
-            if (_hitHurdles.Contains(h) || h.Lane != Lane) continue;
+            // Cave is a Level 2 tunnel marker, not a collision obstacle.
+            if (h is CaveHurdle)
+                continue;
 
-            double startZone = h.Position - 1.5;
-            double endZone = h.Position + Hurdle.Length + 1.5;
+            bool inTheWay = h switch
+            {
+                FanHurdle fan => !fan.IsOpen(Lane),
+                MovingHurdle moving => Math.Abs(moving.VisualLane - Lane) < 0.65,
+                _ => h.Lane == Lane
+            };
+
+            if (_hitHurdles.Contains(h) || !inTheWay) continue;
+
+            double startZone = h.Position + 1.5;
+            double endZone = h.Position + 6.5;
             bool overlaps = Distance >= startZone && before <= endZone;
             if (!overlaps) continue;
 
-            var effect = h.OnHit();                                 // polymorphic call
+            if (IsJumping && h is not FanHurdle) continue;
+
+            if (h is BoostPad)
+            {
+                _boostTimer = 2.5;
+                Speed += 12;
+                _hitHurdles.Add(h);
+                continue;
+            }
+
+            if (h is PickUp)
+            {
+                if (h is ShieldPickup)
+                    ShieldCharges = Math.Min(2, ShieldCharges + 1);
+                else if (h is MagnetPickup)
+                    _magnetTimer = 10;
+                else
+                    ExtraLives = Math.Min(2, ExtraLives + 1);
+
+                _hitHurdles.Add(h);
+                continue;
+            }
+
+            if (ShieldCharges > 0)
+            {
+                ShieldCharges--;
+                _hitHurdles.Add(h);
+                HitFlashTimer = 0.4;
+                continue;
+            }
+
+            var effect = h.OnHit();
             _stunMultiplier = Math.Clamp(effect.SpeedMultiplier, 0.18, 0.60);
             _stunTimer = Math.Max(effect.StunSeconds, 2.2);
             Speed = Math.Max(6.0, Speed * _stunMultiplier);

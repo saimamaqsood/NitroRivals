@@ -1,4 +1,4 @@
-﻿using NitroRivals.Models;
+using NitroRivals.Models;
 
 namespace NitroRivals.Hurdles;
 

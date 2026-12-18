@@ -1,7 +1,6 @@
-﻿using NitroRivals.Models;
+using NitroRivals.Models;
 
 namespace NitroRivals.Hurdles;
-
 
 /// <summary>A hurdle that slides from side to side across the road.</summary>
 public abstract class MovingHurdle : Hurdle

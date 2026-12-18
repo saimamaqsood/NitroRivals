@@ -5,7 +5,6 @@ namespace NitroRivals.Models;
 /// <summary>Abstract road obstacle. Each subclass defines what happens on a hit.</summary>
 public abstract class Hurdle
 {
-    public virtual void Update(double elapsed) { }
     public const double Length = 8;   // metres of road the obstacle covers
 
     private double _position;
@@ -40,6 +39,9 @@ public abstract class Hurdle
     }
 
     public abstract string Name { get; }
+
+    /// <summary>Moving hurdles override this. Fixed hurdles do nothing.</summary>
+    public virtual void Update(double time) { }
 
     /// <summary>Effect applied to a driver who hits this hurdle.</summary>
     public abstract HurdleEffect OnHit();

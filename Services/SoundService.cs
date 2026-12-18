@@ -103,6 +103,34 @@ public static class SoundService
         }
     }
 
+    /// <summary>Bright two-note "ding" for picking up a coin.</summary>
+    public static void PlayCoin()
+    {
+        try
+        {
+            Directory.CreateDirectory(SoundsFolder);
+            string path = Path.Combine(SoundsFolder, "coin.wav");
+            if (!File.Exists(path))
+            {
+                const int rate = 22050;
+                int count = (int)(rate * 0.18);
+                using var bw = new BinaryWriter(new FileStream(path, FileMode.Create, FileAccess.Write));
+                WriteWavHeader(bw, rate, 1, 16, rate * 2, 2, count * 2);
+                for (int i = 0; i < count; i++)
+                {
+                    double freq = i < count / 3 ? 988 : 1319;
+                    double fade = 1.0 - (double)i / count;
+                    bw.Write((short)(Math.Sin(2 * Math.PI * freq * i / rate) * fade * 12000));
+                }
+            }
+            PlayEffectAsync("coin.wav");
+        }
+        catch
+        {
+            // sound problems must never stop the race
+        }
+    }
+
     public static void PlayNitro() => PlayEffectAsync("nitro.wav");
     public static void PlayHit() => PlayEffectAsync("hit.wav");
     public static void PlayFinish() => PlayEffectAsync("finish.wav");

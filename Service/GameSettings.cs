@@ -6,7 +6,7 @@ public static class GameSettings
         @"Server=(localdb)\MSSQLLocalDB;Database=NitroRivals;Integrated Security=true;TrustServerCertificate=true";
 
     /// <summary>true = OTP is shown in a MessageBox instead of being emailed.</summary>
-    public static bool DevMode { get; set; } = false;
+    public static bool DevMode { get; set; } = true;
 
     // SMTP settings are read from appsettings.json (see EmailService).
 }

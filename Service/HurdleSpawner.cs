@@ -1,52 +1,140 @@
-﻿using NitroRivals.Hurdles;
+﻿
+using NitroRivals.Hurdles;
 using NitroRivals.Models;
 
 namespace NitroRivals.Services;
 
-/// <summary>Places hurdles along a track. Higher levels add more variety and density.</summary>
 public static class HurdleSpawner
 {
-    public static List<Hurdle> Create(Track track, int hurdleCount, int levelNumber, Random? rng = null)
+    public static List<Hurdle> Create(
+        Track track,
+        int hurdleCount,
+        int levelNumber,
+        Random? rng = null)
     {
         rng ??= new Random();
+
         var hurdles = new List<Hurdle>();
-        int toughCount = (int)((track.LengthMeters - 280) / 45);   // one after another, about every 45 m
-        if (toughCount <= 0) return hurdles;
 
         double start = 140;
         double end = track.LengthMeters - 140;
         double span = end - start;
 
-        for (int i = 0; i < toughCount; i++)
+        // LEVEL 2: DESERT HAZARDS
+        if (levelNumber == 2)
         {
-            // hurdles get closer together towards the finish
-            double position = start + span * Math.Pow((i + rng.NextDouble() * 0.15) / toughCount, 0.9);
-            int lane = rng.Next(Track.LaneCount);
-            double part = position / track.LengthMeters;
-            bool footballs = part > 0.25 && part < 0.36;   // only one football zone
+            if (span > 0)
+            {
+                // More hazards and closer spacing for a harder desert level.
+                int count = Math.Max(14, hurdleCount * 2);
+                double spacing = span / count;
 
-            if (footballs)          // many balls close together: weave between them
-            {
-                for (int k = 0; k < 5; k++)
-                    hurdles.Add(new BallHurdle(position + k * 8, (lane + k) % Track.LaneCount, k % 2 == 0));
+                for (int i = 0; i < count; i++)
+                {
+                    double position = start + i * spacing
+                        + rng.NextDouble() * Math.Min(12, spacing * 0.25);
+
+                    int lane = rng.Next(Track.LaneCount);
+
+                    switch (i % 4)
+                    {
+                        case 0:
+                            hurdles.Add(new BallHurdle(position, lane, true));
+                            break;
+
+                        case 1:
+                            hurdles.Add(new FallingRockHurdle(position, lane));
+                            break;
+
+                        case 2:
+                            hurdles.Add(new SandstormHurdle(position, lane));
+                            break;
+
+                        case 3:
+                            hurdles.Add(new BallHurdle(position, lane, true));
+                            break;
+                    }
+                }
+
+                // Two tunnel sections. The Giant Cutter is deliberately
+                // spawned inside each cave, not outside it.
+                for (int i = 0; i < 2; i++)
+                {
+                    double cavePosition = start + span * (0.30 + i * 0.38);
+                    int caveLane = 1;
+
+                    hurdles.Add(new CaveHurdle(cavePosition, caveLane));
+                    hurdles.Add(new FanHurdle(cavePosition + 32, caveLane));
+
+                    // Add an extra hazard near the tunnel exit.
+                    hurdles.Add(new FallingRockHurdle(
+                        cavePosition + 76,
+                        rng.Next(Track.LaneCount)));
+                }
             }
-            else if (part > 0.46 && part < 0.64)    // a few giant cutters in the tunnel
-            {
-                if (i % 2 == 0) hurdles.Add(new FanHurdle(position, lane));
-            }
-            else
-                hurdles.Add(CreateRandom(levelNumber + 2, position, lane, rng));
         }
+        else
+        {
+            // ORIGINAL LEVEL 1 SPAWNING LOGIC
+            double spacing = Math.Max(45, 125 - levelNumber * 15);
+
+            int toughCount = (int)(
+                (track.LengthMeters - 280) / spacing);
+
+            if (toughCount > 0)
+            {
+                for (int i = 0; i < toughCount; i++)
+                {
+                    double position = start + span * Math.Pow(
+                        (i + rng.NextDouble() * 0.15) / toughCount,
+                        0.9);
+
+                    int lane = rng.Next(Track.LaneCount);
+
+                    hurdles.Add(
+                        CreateRandom(levelNumber + 2, position, lane, rng));
+                }
+            }
+
+            // ORIGINAL LEVEL 1 BOOST PADS
+            if (levelNumber == 1 && span > 0)
+            {
+                for (int i = 1; i <= 3; i++)
+                {
+                    double boostPosition = start + span * i / 4.0;
+
+                    hurdles.Add(new BoostPad(boostPosition, 1));
+                }
+            }
+        }
+
+        // PICKUPS
+        for (double pos = 220;
+             pos < track.LengthMeters - 200;
+             pos += 210)
+        {
+            int pl = rng.Next(3);
+
+            hurdles.Add(rng.Next(3) switch
+            {
+                0 => new ShieldPickup(pos, pl),
+                1 => new MagnetPickup(pos, pl),
+                _ => new HeartPickup(pos, pl)
+            });
+        }
+
         return hurdles;
     }
 
-    private static Hurdle CreateRandom(int level, double position, int lane, Random rng)
+    private static Hurdle CreateRandom(
+        int level,
+        double position,
+        int lane,
+        Random rng)
     {
-        int types = 8;   // har level par moving hurdles bhi
-
-        return rng.Next(types) switch
+        return rng.Next(8) switch
         {
-            0 => (Hurdle)new TyreHurdle(position, lane),
+            0 => new TyreHurdle(position, lane),
             1 => new OilPatch(position, lane),
             2 => new StoppedCarHurdle(position, lane),
             3 => new HammerHurdle(position, lane),
@@ -58,3 +146,4 @@ public static class HurdleSpawner
         };
     }
 }
+
