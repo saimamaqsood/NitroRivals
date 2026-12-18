@@ -8,5 +8,5 @@ public class OilPatch : Hurdle
 
     public override string Name => "Oil patch";
 
-    public override HurdleEffect OnHit() => new(0.70, 0.8);
+    public override HurdleEffect OnHit() => new(0.40, 2.2);
 }
