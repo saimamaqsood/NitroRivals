@@ -11,14 +11,11 @@ public class AdminRepository
         conn.Open();
         using var cmd = new SqlCommand(@"
             SELECT
-                (SELECT COUNT(*) FROM RaceResults WHERE PlayedAt >= CAST(SYSUTCDATETIME() AS DATE)) AS RacesToday,
-                (SELECT COUNT(*) FROM RaceResults) AS TotalRaces,
-                COALESCE((SELECT AVG(CASE WHEN Position = 1 THEN 100.0 ELSE 0.0 END)
-                    FROM RaceResults WHERE Mode <> N'TimeTrial'), 0) AS WinRatePercent,
-                COALESCE((SELECT TOP 1 v.VehicleName FROM RaceResults r JOIN Vehicles v ON v.VehicleId = r.VehicleId
-                    GROUP BY v.VehicleId, v.VehicleName ORDER BY COUNT(*) DESC, v.VehicleId), N'No races') AS MostUsedCar,
-                COALESCE((SELECT AVG(CASE WHEN CompletedRounds >= 3 THEN 100.0 ELSE 0.0 END)
-                    FROM CupStandings), 0) AS CupCompletionPercent,
+                COALESCE((SELECT TotalRaces FROM dbo.vw_RacesPerDay WHERE RaceDate = CAST(SYSUTCDATETIME() AS DATE)), 0) AS RacesToday,
+                COALESCE((SELECT SUM(TotalRaces) FROM dbo.vw_RacesPerDay), 0) AS TotalRaces,
+                (SELECT WinRatePercent FROM dbo.vw_WinRate) AS WinRatePercent,
+                COALESCE((SELECT TOP 1 VehicleName FROM dbo.vw_MostUsedCar ORDER BY RaceCount DESC, VehicleId), N'No races') AS MostUsedCar,
+                (SELECT CupCompletionPercent FROM dbo.vw_CupCompletion) AS CupCompletionPercent,
                 (SELECT COUNT(*) FROM Players WHERE IsVerified = 1) AS VerifiedPlayers,
                 COALESCE((SELECT SUM(Coins) FROM Players), 0) AS CoinsInCirculation;", conn);
         using var adapter = new SqlDataAdapter(cmd);
@@ -43,8 +40,9 @@ public class AdminRepository
     public DataTable GetRacesPerDay()
     {
         return DbHelper.ExecuteTable(@"
-            SELECT TOP 14 CAST(PlayedAt AS DATE) AS Day, COUNT(*) AS Races
-            FROM RaceResults GROUP BY CAST(PlayedAt AS DATE) ORDER BY Day DESC;");
+            SELECT RaceDate, TotalRaces FROM dbo.vw_RacesPerDay
+            WHERE RaceDate >= DATEADD(DAY, -6, CAST(SYSUTCDATETIME() AS DATE))
+            ORDER BY RaceDate DESC;");
     }
 
     public DataTable GetAvgTimeByTrack()
@@ -52,12 +50,7 @@ public class AdminRepository
         using var conn = DbHelper.GetConnection();
         conn.Open();
         using var cmd = new SqlCommand(@"
-            SELECT
-                t.TrackName,
-                CAST(AVG(r.TimeMs / 1000.0) AS DECIMAL(10, 2)) AS AvgTimeSec
-            FROM RaceResults r JOIN Tracks t ON t.TrackId = r.TrackId
-            GROUP BY t.TrackId, t.TrackName
-            ORDER BY t.TrackId;", conn);
+            SELECT TrackName, RaceCount, AvgTimeSec FROM dbo.vw_AvgTimeByTrack ORDER BY TrackId;", conn);
         using var adapter = new SqlDataAdapter(cmd);
         var dt = new DataTable();
         adapter.Fill(dt);
@@ -75,9 +68,9 @@ public class AdminRepository
                 COALESCE(RequiredTierOrder, 1) AS TierLevel,
                 COALESCE(EntryFeeCoins, 0) AS EntryFee,
                 COALESCE(PrizeCoins, 0) AS PrizePool,
-                CAST(COALESCE(RequiredTierOrder, 1) * 2 AS INT) AS AiDifficulty,
-                CAST(3 AS INT) AS TotalRaces,
-                CAST(1 AS BIT) AS IsActive
+                AiDifficulty,
+                TotalRounds AS TotalRaces,
+                IsActive
             FROM ChampionshipCups
             ORDER BY CupId;", conn);
         using var adapter = new SqlDataAdapter(cmd);
@@ -86,31 +79,57 @@ public class AdminRepository
         return dt;
     }
 
-    public void CreateCup(int adminId, string name, int tier,
-        object? arg4 = null, object? arg5 = null, object? arg6 = null, object? arg7 = null)
+    public void CreateCup(int adminId, string name, int tier, int fee, int prize, int difficulty, int rounds)
     {
-        int fee = arg4 is int i4 ? i4 : Convert.ToInt32(arg4 ?? 0);
-        int prize = arg5 is int i5 ? i5 : Convert.ToInt32(arg5 ?? 500);
+        name = name.Trim();
+        if (name.Length == 0 || name.Length > 80)
+            throw new ArgumentException("Enter a cup name between 1 and 80 characters.");
 
         using var conn = DbHelper.GetConnection();
         conn.Open();
         using var cmd = new SqlCommand(@"
-            INSERT INTO ChampionshipCups (CupName, EntryFeeCoins, PrizeCoins, RequiredTierOrder, IsUnlockedByDefault)
-            VALUES (@Name, @Fee, @Prize, @Tier, 1);", conn);
-        cmd.Parameters.AddWithValue("@Name", name ?? string.Empty);
+            IF NOT EXISTS (SELECT 1 FROM Admins WHERE AdminId = @AdminId)
+                THROW 50042, 'An admin account is required.', 1;
+            INSERT INTO ChampionshipCups
+                (CupName, EntryFeeCoins, PrizeCoins, RequiredTierOrder, IsUnlockedByDefault, AiDifficulty, TotalRounds)
+            VALUES (@Name, @Fee, @Prize, @Tier, 0, @Ai, @Rounds);", conn);
+        cmd.Parameters.AddWithValue("@AdminId", adminId);
+        cmd.Parameters.AddWithValue("@Name", name);
         cmd.Parameters.AddWithValue("@Fee", fee);
         cmd.Parameters.AddWithValue("@Prize", prize);
         cmd.Parameters.AddWithValue("@Tier", tier);
+        cmd.Parameters.AddWithValue("@Ai", difficulty);
+        cmd.Parameters.AddWithValue("@Rounds", rounds);
         cmd.ExecuteNonQuery();
     }
 
-    public string DeleteCup(int cupId)
+    public string RemoveCup(int adminId, int cupId)
     {
         using var conn = DbHelper.GetConnection();
         conn.Open();
-        using var cmd = new SqlCommand("DELETE FROM ChampionshipCups WHERE CupId = @CupId;", conn);
+        using var cmd = new SqlCommand(@"
+            SET XACT_ABORT ON;
+            IF NOT EXISTS (SELECT 1 FROM Admins WHERE AdminId = @AdminId)
+                THROW 50042, 'An admin account is required.', 1;
+            BEGIN TRANSACTION;
+            DECLARE @Existing INT = (SELECT CupId FROM ChampionshipCups WITH (UPDLOCK, HOLDLOCK) WHERE CupId = @CupId);
+            IF @Existing IS NULL THROW 50043, 'This cup was not found.', 1;
+            DECLARE @Status NVARCHAR(12);
+            IF EXISTS (SELECT 1 FROM CupStandings WHERE CupId = @CupId)
+                OR EXISTS (SELECT 1 FROM LadderLevels WHERE CupId = @CupId)
+            BEGIN
+                UPDATE ChampionshipCups SET IsActive = 0 WHERE CupId = @CupId;
+                SET @Status = N'Deactivated';
+            END
+            ELSE
+            BEGIN
+                DELETE FROM ChampionshipCups WHERE CupId = @CupId;
+                SET @Status = N'Deleted';
+            END;
+            COMMIT TRANSACTION;
+            SELECT @Status;", conn);
+        cmd.Parameters.AddWithValue("@AdminId", adminId);
         cmd.Parameters.AddWithValue("@CupId", cupId);
-        int rows = cmd.ExecuteNonQuery();
-        return rows > 0 ? "Cup deleted successfully." : "Cup not found.";
+        return (string)cmd.ExecuteScalar()!;
     }
 }

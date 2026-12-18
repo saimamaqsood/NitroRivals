@@ -39,7 +39,7 @@ public class CupsForm : Form
 
         var sub = FormUi.AddLabel(
             this,
-            $"Win the prize with {CupRepository.ChampionPoints} cup points in {CupRepository.RoundCount} rounds. Higher cups unlock with rank points.",
+            "Reach a cup's points target to win its prize. Higher cups unlock with rank points.",
             30,
             58,
             9.5f,
@@ -134,6 +134,7 @@ public class CupsForm : Form
             FormUi.Header(_grid, "PrizePool", "Prize pool");
             FormUi.Header(_grid, "AiDifficulty", "AI", 55);
             FormUi.Header(_grid, "TotalRaces", "Rounds", 70);
+            FormUi.Header(_grid, "RequiredPoints", "Target", 65);
             FormUi.Header(_grid, "TotalPoints", "Points");
             if (selectedId is int id)
             {

@@ -22,6 +22,8 @@ internal static class Program
 
             if (DbHelper.ExecuteScalar("SELECT OBJECT_ID(N'dbo.RaceResults', N'U');") is not int)
                 throw new InvalidOperationException("Run Database/03_race_progress.sql on the game database.");
+            if (DbHelper.ExecuteScalar("SELECT OBJECT_ID(N'dbo.vw_Leaderboard', N'V');") is not int)
+                throw new InvalidOperationException("Run Database/04_proposal_features.sql on the game database.");
         }
         catch (Exception ex)
         {

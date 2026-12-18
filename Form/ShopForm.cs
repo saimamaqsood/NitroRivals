@@ -140,8 +140,11 @@ public class ShopForm : Form
         _btnBuy.Enabled = row != null && !owned && Session.Coins >= price;
         _btnBuy.Text = owned ? "ALREADY OWNED"
             : row != null && Session.Coins < price ? "NOT ENOUGH COINS"
-            : "BUY SELECTED CAR    [ENTER]";
-        _lblHint.Text = owned ? "Equip or upgrade this car in the Garage."
+            : row != null ? $"BUY FOR {price:N0} COINS    [ENTER]" : "BUY SELECTED CAR";
+        bool allOwned = _grid.DataSource is DataTable { Rows.Count: > 0 } cars &&
+            cars.AsEnumerable().All(car => car.Field<bool>("Owned"));
+        _lblHint.Text = allOwned ? "All cars are owned. Equip or upgrade them in the Garage."
+            : owned ? "Equip or upgrade this car in the Garage."
             : row != null && Session.Coins < price ? $"You need {price - Session.Coins:N0} more coins."
             : "Select a car and press Enter to buy.";
     }
@@ -155,18 +158,11 @@ public class ShopForm : Form
         try
         {
             int carId = row.Field<int>("CarId");
-            _repo.BuyCar(Session.Id, carId);
+            int purchasedCar = _repo.BuyCar(Session.Id, carId);
             var equip = MessageBox.Show(this, $"You bought the {row["ModelName"]}. Equip it now?",
                 "Car purchased", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (equip == DialogResult.Yes)
-            {
-                DataRow? purchased = _repo.GetGarage(Session.Id).AsEnumerable()
-                    .FirstOrDefault(car => car.Field<int>("CarId") == carId);
-                if (purchased == null)
-                    FormUi.Error("The purchase succeeded. Open your Garage to equip the car.");
-                else
-                    _repo.EquipCar(Session.Id, purchased.Field<int>("PlayerCarId"));
-            }
+                _repo.EquipCar(Session.Id, purchasedCar);
         }
         catch (Exception ex)
         {

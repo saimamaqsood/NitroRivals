@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using Microsoft.Data.SqlClient;
 
 namespace NitroRivals.Repositories;
@@ -15,7 +15,7 @@ public class GarageRepository
                 pv.PlayerId,
                 v.VehicleId                                      AS CarId,
                 v.VehicleName                                    AS ModelName,
-                CAST('Sports' AS NVARCHAR(50))                   AS VehicleClass,
+                v.VehicleClass,
                 COALESCE(v.UnlockPriceCoins, 0)                  AS Price,
                 COALESCE(CAST(v.TopSpeed AS FLOAT), 120.0)       AS BaseSpeed,
                 COALESCE(CAST(v.Handling AS FLOAT), 70.0)        AS BaseHandling,
@@ -45,7 +45,7 @@ public class GarageRepository
             SELECT
                 v.VehicleId                                      AS CarId,
                 v.VehicleName                                    AS ModelName,
-                CAST('Sports' AS NVARCHAR(50))                   AS VehicleClass,
+                v.VehicleClass,
                 COALESCE(CAST(v.TopSpeed AS FLOAT), 120.0)       AS BaseSpeed,
                 COALESCE(CAST(v.Handling AS FLOAT), 70.0)        AS BaseHandling,
                 COALESCE(CAST(v.NitroCapacity AS FLOAT), 50.0)   AS BaseNitro,
@@ -54,7 +54,8 @@ public class GarageRepository
                     SELECT 1 FROM PlayerVehicles pv
                     WHERE pv.VehicleId = v.VehicleId AND pv.PlayerId = @PlayerId
                 ) THEN 1 ELSE 0 END AS BIT)                      AS Owned
-            FROM Vehicles v", conn);
+            FROM Vehicles v
+            ORDER BY Owned, Price, CarId;", conn);
         cmd.Parameters.AddWithValue("@PlayerId", playerId);
         using var adapter = new SqlDataAdapter(cmd);
         var dt = new DataTable();
@@ -72,69 +73,13 @@ public class GarageRepository
         return result == null || result == DBNull.Value ? 0 : Convert.ToInt32(result);
     }
 
-    public void BuyCar(int playerId, int carId)
+    public int BuyCar(int playerId, int carId)
     {
-        using var conn = DbHelper.GetConnection();
-        conn.Open();
-        using var tx = conn.BeginTransaction();
-
-        try
-        {
-            using var checkOwnedCmd = new SqlCommand(@"
-                SELECT COUNT(1)
-                FROM PlayerVehicles
-                WHERE PlayerId = @PlayerId AND VehicleId = @CarId", conn, tx);
-            checkOwnedCmd.Parameters.AddWithValue("@PlayerId", playerId);
-            checkOwnedCmd.Parameters.AddWithValue("@CarId", carId);
-            int alreadyOwned = Convert.ToInt32(checkOwnedCmd.ExecuteScalar());
-            if (alreadyOwned > 0)
-                throw new InvalidOperationException("You already own this car.");
-
-            using var priceCmd = new SqlCommand(@"
-                SELECT COALESCE(UnlockPriceCoins, 0)
-                FROM Vehicles
-                WHERE VehicleId = @CarId", conn, tx);
-            priceCmd.Parameters.AddWithValue("@CarId", carId);
-            object? priceObj = priceCmd.ExecuteScalar();
-            if (priceObj == null || priceObj == DBNull.Value)
-                throw new InvalidOperationException("Selected car was not found.");
-            int price = Convert.ToInt32(priceObj);
-
-            using var coinsCmd = new SqlCommand(@"
-                SELECT COALESCE(Coins, 0)
-                FROM Players WITH (UPDLOCK)
-                WHERE PlayerId = @PlayerId", conn, tx);
-            coinsCmd.Parameters.AddWithValue("@PlayerId", playerId);
-            object? coinsObj = coinsCmd.ExecuteScalar();
-            int currentCoins = coinsObj == null || coinsObj == DBNull.Value ? 0 : Convert.ToInt32(coinsObj);
-
-            if (currentCoins < price)
-                throw new InvalidOperationException($"Not enough coins. You need {price} coins, but have {currentCoins}.");
-
-            using var deductCmd = new SqlCommand(@"
-                UPDATE Players
-                SET Coins = COALESCE(Coins, 0) - @Price
-                WHERE PlayerId = @PlayerId AND COALESCE(Coins, 0) >= @Price", conn, tx);
-            deductCmd.Parameters.AddWithValue("@Price", price);
-            deductCmd.Parameters.AddWithValue("@PlayerId", playerId);
-            int updated = deductCmd.ExecuteNonQuery();
-            if (updated == 0)
-                throw new InvalidOperationException("Could not deduct coins. Please try again.");
-
-            using var insertCmd = new SqlCommand(@"
-                INSERT INTO PlayerVehicles (PlayerId, VehicleId, UpgradeLevel, IsEquipped)
-                VALUES (@PlayerId, @CarId, 0, 0)", conn, tx);
-            insertCmd.Parameters.AddWithValue("@PlayerId", playerId);
-            insertCmd.Parameters.AddWithValue("@CarId", carId);
-            insertCmd.ExecuteNonQuery();
-
-            tx.Commit();
-        }
-        catch
-        {
-            tx.Rollback();
-            throw;
-        }
+        object? result = DbHelper.ExecuteScalar("dbo.sp_BuyCar",
+            DbHelper.Param("@PlayerId", playerId), DbHelper.Param("@CarId", carId));
+        return result is int purchasedId
+            ? purchasedId
+            : throw new InvalidOperationException("The purchase could not be confirmed.");
     }
 
     public void EquipCar(int playerId, int playerCarId)
@@ -158,34 +103,10 @@ public class GarageRepository
 
     public void UpgradeCar(int playerId, int playerCarId, string part)
     {
-        string column = part switch
-        {
-            "Engine" => "EngineLevel",
-            "Tire" => "TireLevel",
-            "Nitro" => "NitroLevel",
-            _ => throw new ArgumentException("Unknown upgrade part.", nameof(part))
-        };
-        using var conn = DbHelper.GetConnection();
-        conn.Open();
-        using var cmd = new SqlCommand($@"
-            SET XACT_ABORT ON;
-            BEGIN TRANSACTION;
-            DECLARE @Balance INT = (SELECT Coins FROM Players WITH (UPDLOCK) WHERE PlayerId = @PlayerId);
-            DECLARE @Level INT = (SELECT {column} FROM PlayerVehicles
-                WHERE PlayerVehicleId = @Id AND PlayerId = @PlayerId);
-            IF @Level IS NULL THROW 50031, 'This car is no longer in your garage.', 1;
-            IF @Level >= @Max THROW 50032, 'This upgrade is already at the maximum level.', 1;
-            DECLARE @Cost INT = (@Level + 1) * 100;
-            IF @Balance IS NULL OR @Balance < @Cost THROW 50033, 'You do not have enough coins.', 1;
-            UPDATE PlayerVehicles
-            SET {column} = @Level + 1
-            WHERE PlayerVehicleId = @Id AND PlayerId = @PlayerId;
-            UPDATE Players SET Coins = Coins - @Cost WHERE PlayerId = @PlayerId;
-            COMMIT TRANSACTION;", conn);
-        cmd.Parameters.AddWithValue("@Id", playerCarId);
-        cmd.Parameters.AddWithValue("@PlayerId", playerId);
-        cmd.Parameters.AddWithValue("@Max", NitroRivals.Models.Vehicle.MaxUpgradeLevel);
-        cmd.ExecuteNonQuery();
+        DbHelper.ExecuteNonQuery("dbo.sp_UpgradeCar",
+            DbHelper.Param("@PlayerId", playerId),
+            DbHelper.Param("@PlayerCarId", playerCarId),
+            DbHelper.Param("@Part", SqlDbType.NVarChar, part, 8));
     }
 
     public void SellCar(int playerId, int playerCarId)

@@ -45,9 +45,11 @@ public static class RaceSetup
         int difficulty = Math.Clamp(request.AiDifficulty, 1, 10);
 
         var track = new Track(trackName, lengthMeters, corners);
-        var hurdles = HurdleSpawner.Create(track, Math.Max(0, request.HurdleCount),
-            Math.Max(levelNumber, difficulty),
-            request.Mode == RaceModes.TimeTrial ? new Random(request.TrackId) : null);
+        var hurdles = request.Mode == RaceModes.Level
+            ? HurdleSpawner.CreateCareer(track, levelNumber)
+            : HurdleSpawner.Create(track, Math.Max(0, request.HurdleCount),
+                Math.Max(levelNumber, difficulty),
+                request.Mode == RaceModes.TimeTrial ? new Random(request.TrackId) : null);
         var context = new RaceContext(track, hurdles);
         PopulateCoins(context);
 

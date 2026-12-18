@@ -29,7 +29,7 @@ public class CupManagementForm : Form
 
         FormUi.AddLabel(this, "Tier", 290, 430);
         _cmbTier = FormUi.AddCombo(this, 290, 455, 120);
-        _cmbTier.Items.AddRange(new object[] { "1 - Bronze", "2 - Silver", "3 - Gold" });
+        _cmbTier.Items.AddRange(new object[] { "1 - Rookie", "2 - Street Pro", "3 - Nitro Elite", "4 - Apex Legend" });
         _cmbTier.SelectedIndex = 0;
 
         FormUi.AddLabel(this, "Entry fee", 430, 430);
@@ -42,7 +42,7 @@ public class CupManagementForm : Form
         _numAi = FormUi.AddNumeric(this, 690, 455, 80, 1, 10, 3);
 
         FormUi.AddLabel(this, "Rounds (3-5)", 790, 430);
-        _numRounds = FormUi.AddNumeric(this, 790, 455, 80, 3, 5, 3);
+        _numRounds = FormUi.AddNumeric(this, 790, 455, 80, CupRepository.MinRounds, CupRepository.MaxRounds, CupRepository.MinRounds);
 
         var btnCreate = FormUi.AddButton(this, "Create cup", 20, 510, 170);
         var btnClose = FormUi.AddButton(this, "Back", 205, 510, 150, primary: false);
@@ -92,13 +92,16 @@ public class CupManagementForm : Form
     {
         DataRow? row = FormUi.SelectedRow(_grid);
         if (row == null) { FormUi.Error("Select a cup first."); return; }
+        var confirmed = MessageBox.Show(this, $"Remove {row["CupName"]} from the cup list?",
+            "Remove cup", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (confirmed != DialogResult.Yes) return;
 
         try
         {
-            string result = _repo.DeleteCup((int)row["CupId"]);
+            string result = _repo.RemoveCup(Session.Id, (int)row["CupId"]);
             FormUi.Info(result == "Deleted"
                 ? "The cup was deleted."
-                : "The cup already has entries, so it was deactivated instead.");
+                : "The cup is closed to new entries. Existing players can finish their rounds.");
         }
         catch (Exception ex)
         {

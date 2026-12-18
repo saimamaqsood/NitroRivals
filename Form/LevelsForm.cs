@@ -33,7 +33,7 @@ public class LevelsForm : Form
         var chevR = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 20, 20f, true);
         chevR.ForeColor = Theme.Orange;
 
-        var sub = FormUi.AddLabel(this, "Reach the target score to unlock the next level.", 30, 58, 9.5f, muted: true);
+        var sub = FormUi.AddLabel(this, "Finish in the top 3 to unlock the next level. Each level adds two hurdles.", 30, 58, 9.5f, muted: true);
         sub.Font = new Font(sub.Font, FontStyle.Italic);
 
         // Driver Coin Pill
@@ -115,7 +115,7 @@ public class LevelsForm : Form
             FormUi.Header(_grid, "AiDifficulty", "AI", 48);
             FormUi.Header(_grid, "RewardCoins", "Reward", 70);
             FormUi.Header(_grid, "IsUnlocked", "Unlocked");
-            FormUi.Header(_grid, "TargetScore", "Target score");
+            FormUi.Header(_grid, "BestScore", "Best score");
             FormUi.Header(_grid, "BestTimeSec", "Best time (s)", 100);
             FormUi.Header(_grid, "StarsEarned", "Stars", 60);
 

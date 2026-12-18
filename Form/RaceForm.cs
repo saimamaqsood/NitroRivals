@@ -279,7 +279,8 @@ public class RaceForm : Form
             {
                 text += $"\nRank points: +{Outcome["PointsEarned"]}  ({Outcome["RankTier"]})";
                 if (_request.Mode == RaceModes.Level)
-                    text += $"\nLevel score: {Outcome["Score"]} / {Outcome["TargetScore"]}";
+                    text += position <= 3 ? $"\nPodium finish. Level score: {Outcome["Score"]}"
+                        : $"\nLevel score: {Outcome["Score"]}\nFinish in the top 3 to clear the level.";
             }
             if ((bool)Outcome["UnlockedNextLevel"])
                 text += "\n\nNext level unlocked!";
@@ -390,6 +391,7 @@ public class RaceForm : Form
             y += 28f;
         }
         g.DrawString($"Time        {_engine.Elapsed:F1} s", HudText, System.Drawing.Brushes.White, left, y); y += 28f;
+        g.DrawString($"Distance    {p.Distance:F0} / {track.LengthMeters:F0} m", HudSmall, mutedBrush, left, y); y += 22f;
         if (_request.Mode == RaceModes.TimeTrial && _request.PersonalBestMs is int best)
         {
             double expected = best / 1000.0 * p.Distance / track.LengthMeters;

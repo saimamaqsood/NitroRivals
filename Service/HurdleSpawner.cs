@@ -6,6 +6,31 @@ namespace NitroRivals.Services;
 /// <summary>Places hurdles along a track. Higher levels add more variety and density.</summary>
 public static class HurdleSpawner
 {
+    public static int CareerHurdleCount(int levelNumber) => 6 + 2 * (Math.Clamp(levelNumber, 1, 10) - 1);
+
+    public static List<Hurdle> CreateCareer(Track track, int levelNumber, Random? rng = null)
+    {
+        rng ??= new Random();
+        int level = Math.Clamp(levelNumber, 1, 10);
+        int count = CareerHurdleCount(level);
+        double margin = Math.Min(140, track.LengthMeters * 0.2);
+        double interval = (track.LengthMeters - 2 * margin) / count;
+        var hurdles = new List<Hurdle>(count + count / 6);
+        int lastLane = -1;
+
+        for (int i = 0; i < count; i++)
+        {
+            double position = margin + interval * (i + 0.35 + rng.NextDouble() * 0.3);
+            int lane = rng.Next(lastLane < 0 ? Track.LaneCount : Track.LaneCount - 1);
+            if (lastLane >= 0 && lane >= lastLane) lane++;
+            hurdles.Add(CreateObstacle(track, level, position, lane, i, rng));
+            if ((i + 1) % 6 == 0 && i < count - 1 && interval >= 24)
+                hurdles.Add(new BoostPad(margin + interval * (i + 1), (lane + 1) % Track.LaneCount));
+            lastLane = lane;
+        }
+        return hurdles;
+    }
+
     public static List<Hurdle> Create(Track track, int hurdleCount, int levelNumber, Random? rng = null)
     {
         rng ??= new Random();
@@ -20,21 +45,21 @@ public static class HurdleSpawner
         {
             double position = margin + span * (i + 0.35 + rng.NextDouble() * 0.3) / count;
             int lane = rng.Next(Track.LaneCount);
-            double part = position / track.LengthMeters;
             if (i % 6 == 2)
                 hurdles.Add(new BoostPad(position, lane));
-            else if (difficulty >= 4 && part is > 0.25 and < 0.38)
-                hurdles.Add(new BallHurdle(position, lane, i % 2 == 0));
-            else if (difficulty >= 7 && part is > 0.46 and < 0.64)
-                hurdles.Add(new FanHurdle(position, lane));
             else
-                hurdles.Add(CreateRandom(difficulty, position, lane, rng));
+                hurdles.Add(CreateObstacle(track, difficulty, position, lane, i, rng));
         }
         return hurdles;
     }
 
-    private static Hurdle CreateRandom(int level, double position, int lane, Random rng)
+    private static Hurdle CreateObstacle(Track track, int level, double position, int lane, int index, Random rng)
     {
+        double part = position / track.LengthMeters;
+        if (level >= 4 && part is > 0.25 and < 0.38)
+            return new BallHurdle(position, lane, index % 2 == 0);
+        if (level >= 7 && part is > 0.46 and < 0.64)
+            return new FanHurdle(position, lane);
         int types = level <= 3 ? 3 : level <= 6 ? 5 : 7;
 
         return rng.Next(types) switch

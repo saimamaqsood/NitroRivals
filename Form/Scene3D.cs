@@ -9,7 +9,7 @@ using NitroRivals.Services;
 namespace NitroRivals.Forms;
 
 /// <summary>Small 3D renderer: world points are projected through a chase camera.</summary>
-internal static class Scene3D
+internal partial class Scene3D
 {
     private readonly record struct V(double X, double Y, double Z);
     private sealed class Smooth { public double X = double.NaN; }
@@ -541,10 +541,11 @@ internal static class Scene3D
             bool me = ReferenceEquals(d, player);
             double x = Lanes.GetOrCreateValue(d).X;
             double up = me ? player.JumpHeight * 3 : 0;
+            string driverName = d.Name ?? "";
             Color paint = me
                 ? GetPlayerCarColor(d.Vehicle)
                 : new[] { Color.FromArgb(245, 170, 20), Color.WhiteSmoke, Color.FromArgb(215, 35, 55), Color.SeaGreen }
-                    [Math.Abs(d.Name.Sum(ch => (int)ch)) % 4];
+                    [Math.Abs(driverName.Sum(ch => (int)ch)) % 4];
             Car(paint, x, d.Distance, up);
 
             if (me || !Project(At(x, 3, d.Distance), out var tag)) continue;
