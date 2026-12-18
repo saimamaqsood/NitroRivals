@@ -1,5 +1,5 @@
-﻿using System.Drawing.Drawing2D;
-using System.Linq;
+
+using System.Drawing.Drawing2D;
 using System.Runtime.CompilerServices;
 using NitroRivals.Drivers;
 using NitroRivals.Hurdles;
@@ -19,7 +19,6 @@ internal static class Scene3D
     private static double _camX, _camY, _camZ, _slope, _f, _cx, _horizon;
     private static Graphics _g = null!;
 
-    // road shape: bends left / right and goes up / down
     private static double Cx(double z) => 8 * Math.Sin(z / 75) + 3 * Math.Sin(z / 33);
     private static double Cy(double z) => 1.5 * Math.Sin(z / 55);
     private static V At(double x, double up, double z) => new(Cx(z) + x, Cy(z) + up, z);
@@ -29,13 +28,13 @@ internal static class Scene3D
     {
         double z = v.Z - _camZ;
         p = default;
-        if (z < 0.5) return false;
+        if (z < 2) return false;
         double x = v.X - _camX - _slope * z;
         p = new PointF((float)(_cx + _f * x / z), (float)(_horizon + _f * (_camY - v.Y) / z));
         return true;
     }
 
-    private static float Px(double metres, double z) => (float)(_f * metres / Math.Max(0.5, z - _camZ));
+    private static float Px(double metres, double z) => (float)(_f * metres / Math.Max(2, z - _camZ));
 
     private static void Poly(Color c, params V[] pts)
     {
@@ -56,7 +55,6 @@ internal static class Scene3D
     private static Color Shade(Color c, double k) => Color.FromArgb(c.A,
         (int)Math.Min(255, c.R * k), (int)Math.Min(255, c.G * k), (int)Math.Min(255, c.B * k));
 
-    /// <summary>A solid block; the top can be narrower than the bottom (car shapes).</summary>
     private static void Solid(Color c, double x, double z, double y0, double y1,
         double w0, double w1, double len, double inset = 0)
     {
@@ -65,17 +63,17 @@ internal static class Scene3D
         V a = P(-w0 / 2, y0, z0), b = P(w0 / 2, y0, z0), cc = P(w0 / 2, y0, z1), d = P(-w0 / 2, y0, z1);
         V e = P(-w1 / 2, y1, z0 + inset), f = P(w1 / 2, y1, z0 + inset),
           g = P(w1 / 2, y1, z1 - inset), h = P(-w1 / 2, y1, z1 - inset);
-        Poly(Shade(c, 0.8), cc, d, h, g);                                  // far face
+        Poly(Shade(c, 0.8), cc, d, h, g);
         if (Cx(z) + x > _camX + _slope * (z - _camZ)) Poly(Shade(c, 0.65), a, d, h, e);
         else Poly(Shade(c, 0.65), b, cc, g, f);
-        Poly(Shade(c, 1.2), e, f, g, h);                                   // top
-        Poly(c, a, b, f, e);                                               // near face
+        Poly(Shade(c, 1.2), e, f, g, h);
+        Poly(c, a, b, f, e);
     }
 
     private static void Drum(Color c, double x, double z, double y0, double y1, double r)
     {
         V Rim(int i, double y) => At(x + r * Math.Cos(i * Math.PI / 6), y, z + r * Math.Sin(i * Math.PI / 6));
-        foreach (int i in new[] { 2, 3, 1, 4, 0, 5, 11, 6, 10, 7, 9, 8 })  // back to front
+        foreach (int i in new[] { 2, 3, 1, 4, 0, 5, 11, 6, 10, 7, 9, 8 })
             Poly(Shade(c, 0.55 + 0.5 * Math.Abs(Math.Sin(i * Math.PI / 12 + 0.3))),
                 Rim(i, y0), Rim(i + 1, y0), Rim(i + 1, y1), Rim(i, y1));
         Poly(Shade(c, 1.3), Enumerable.Range(0, 12).Select(i => Rim(i, y1)).ToArray());
@@ -89,7 +87,6 @@ internal static class Scene3D
         _g.FillEllipse(b, p.X - s, p.Y - s, s * 2, s * 2);
     }
 
-    /// <summary>Flickering fire jet: three flame layers, a glow and rising sparks.</summary>
     private static void Flame(V basePoint, double height, double time, double seed)
     {
         if (!Project(basePoint, out var p)) return;
@@ -113,7 +110,7 @@ internal static class Scene3D
             _g.FillPath(b, path);
         }
 
-        for (int i = 0; i < 7; i++)   // sparks drifting up
+        for (int i = 0; i < 7; i++)
         {
             double t = (time * 1.1 + seed * 0.37 + i * 0.143) % 1.0;
             float sx = p.X + (float)Math.Sin(seed * 3 + i * 2.1 + time * 2) * w * 1.8f * (float)t;
@@ -137,34 +134,29 @@ internal static class Scene3D
         _g.FillEllipse(b, x, y, w, h);
     }
 
-    /// <summary>Rear view of a sports car, 100 units wide, scaled by distance.</summary>
     private static void Car(Color c, double x, double z, double up)
     {
-        double drawZ = Math.Max(z - 2, _camZ + 1.5);
-        if (!Project(At(x, 0, drawZ), out var ground) || !Project(At(x, up, drawZ), out var at)) return;
-        float scale = Px(2.9, drawZ) / 100f;
+        if (!Project(At(x, 0, z - 2), out var ground) || !Project(At(x, up, z - 2), out var at)) return;
+        float scale = Px(2.9, z - 2) / 100f;
         var state = _g.Save();
         _g.TranslateTransform(ground.X, ground.Y);
         _g.ScaleTransform(scale, scale);
         Oval(Color.FromArgb(110, 0, 0, 0), -58, -9, 116, 18);
-        _g.TranslateTransform(0, (at.Y - ground.Y) / scale);   // lifted while jumping
+        _g.TranslateTransform(0, (at.Y - ground.Y) / scale);
 
         static PointF P(float px, float py) => new(px, py);
         Color black = Color.FromArgb(14, 14, 20);
         Fill(black, black, -28, 2, P(-49, -26), P(-31, -26), P(-31, 2), P(-47, 2));
         Fill(black, black, -28, 2, P(31, -26), P(49, -26), P(47, 2), P(31, 2));
-        // roof and rear window
         Fill(Shade(c, 1.4), c, -72, -40, P(-35, -40), P(-23, -65), P(-10, -71), P(10, -71), P(23, -65), P(35, -40));
         Fill(Color.FromArgb(120, 150, 200), Color.FromArgb(18, 24, 44), -65, -43,
             P(-27, -44), P(-19, -61), P(0, -65), P(19, -61), P(27, -44), P(0, -42));
-        // mirrors and wide body
         Oval(c, -50, -51, 15, 8);
         Oval(c, 35, -51, 15, 8);
         Fill(Shade(c, 1.35), Shade(c, 0.55), -45, -6, P(-50, -22), P(-47, -38), P(-33, -44), P(0, -45),
             P(33, -44), P(47, -38), P(50, -22), P(45, -7), P(0, -5), P(-45, -7));
         Fill(Color.FromArgb(150, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), -43, -36,
             P(-38, -41), P(0, -43), P(38, -41), P(0, -37));
-        // bumper, exhausts, number plate
         Fill(Color.FromArgb(40, 42, 56), black, -18, -5, P(-42, -17), P(0, -19), P(42, -17), P(37, -6), P(0, -4), P(-37, -6));
         foreach (float ex in new[] { -28f, 20f })
         {
@@ -172,7 +164,6 @@ internal static class Scene3D
             Oval(black, ex + 1.5f, -11.5f, 5, 4);
         }
         Fill(Color.WhiteSmoke, Color.Silver, -30, -21, P(-12, -30), P(12, -30), P(12, -21), P(-12, -21));
-        // glowing tail lamps
         foreach (float lx in new[] { -39f, -28f, 20f, 31f })
         {
             Oval(Color.FromArgb(70, 255, 30, 70), lx - 4, -36, 16, 16);
@@ -225,12 +216,39 @@ internal static class Scene3D
         double x = h is MovingHurdle m ? (m.VisualLane - (Track.LaneCount - 1) / 2.0) * LaneW : LaneX(h.Lane);
         switch (h)
         {
-            case BallHurdle ball:
-                Ball(ball.IsFootball, x, z, 1.3 + Math.Abs(Math.Sin(time * 4 + z)) * 1.2);
+            // case BallHurdle ball:
+            //     Ball(ball.IsFootball, x, z, 1.3 + Math.Abs(Math.Sin(time * 4 + z)) * 1.2);
+            //     break;
+            // case FanHurdle fan:
+            //     Cutter(fan, z);
+            //     break;
+            case PickUp:
+            {
+                double y = 1.7 + 0.25 * Math.Sin(time * 3 + z);
+                Color orb = h is ShieldPickup ? Color.DeepSkyBlue : h is MagnetPickup ? Color.MediumPurple : Color.HotPink;
+                Disc(Color.FromArgb(70, orb), At(x, y, z), 1.7);
+                Disc(orb, At(x, y, z), 1.1);
+                Disc(Color.FromArgb(150, 255, 255, 255), At(x - 0.35, y + 0.4, z), 0.3);
+                double f = z - 0.1;
+                if (h is ShieldPickup)
+                    Poly(Color.White, At(x - 0.5, y + 0.45, f), At(x + 0.5, y + 0.45, f), At(x + 0.5, y - 0.05, f),
+                        At(x, y - 0.55, f), At(x - 0.5, y - 0.05, f));
+                else if (h is MagnetPickup)
+                {
+                    Line(Color.White, 0.2, At(x - 0.4, y + 0.45, f), At(x - 0.4, y - 0.2, f));
+                    Line(Color.White, 0.2, At(x + 0.4, y + 0.45, f), At(x + 0.4, y - 0.2, f));
+                    Line(Color.White, 0.2, At(x - 0.4, y - 0.2, f), At(x + 0.4, y - 0.2, f));
+                    Line(Color.Red, 0.22, At(x - 0.4, y + 0.45, f), At(x - 0.4, y + 0.25, f));
+                    Line(Color.Red, 0.22, At(x + 0.4, y + 0.45, f), At(x + 0.4, y + 0.25, f));
+                }
+                else
+                {
+                    Disc(Color.White, At(x - 0.22, y + 0.2, f), 0.28);
+                    Disc(Color.White, At(x + 0.22, y + 0.2, f), 0.28);
+                    Poly(Color.White, At(x - 0.48, y + 0.12, f), At(x + 0.48, y + 0.12, f), At(x, y - 0.5, f));
+                }
                 break;
-            case FanHurdle fan:
-                Cutter(fan, z);
-                break;
+            }
             case HammerHurdle:
                 Line(Color.Silver, 0.25, At(x, 6, z), At(x, 2, z));
                 Drum(Color.Crimson, x, z, 0.3, 2.6, 1.25);
@@ -269,11 +287,8 @@ internal static class Scene3D
         }
     }
 
-    /// <summary>Steel bridge with signal lamps; the last one carries the FINISH board.</summary>
     private static void Gantry(double z, double time, string? text)
     {
-        if (z - _camZ < 9.0) return;
-
         Color steel = Color.FromArgb(28, 32, 52);
         foreach (double x in new[] { -Half - 2.2, Half + 2.2 })
             Line(steel, 0.6, At(x, 0, z), At(x * 0.93, 7.4, z));
@@ -284,13 +299,13 @@ internal static class Scene3D
             Line(steel, 0.14, At(x, 6, z), At(x + 0.7, 7.4, z));
             Line(steel, 0.14, At(x + 0.7, 7.4, z), At(x + 1.4, 6, z));
         }
-        foreach (double x in new[] { -4.4, 4.4 })
+        foreach (double x in new[] { -5.5, 5.5 })
         {
-            Poly(Color.Black, At(x - 0.75, 5.4, z), At(x + 0.75, 5.4, z), At(x + 0.75, 7.3, z), At(x - 0.75, 7.3, z));
+            Poly(Color.Black, At(x - 1, 5, z), At(x + 1, 5, z), At(x + 1, 7.6, z), At(x - 1, 7.6, z));
             for (int r = 0; r < 3; r++)
                 for (int k = -1; k <= 1; k++)
                     Disc((int)(time * 2) % 3 == r ? (r == 1 ? Color.Lime : Color.Red) : Color.FromArgb(80, 40, 40),
-                        At(x + k * 0.45, 5.75 + r * 0.6, z - 0.1), 0.16);
+                        At(x + k * 0.6, 5.5 + r * 0.8, z - 0.1), 0.24);
         }
         if (text == null || !Project(At(0, 8.6, z), out var p)) return;
         float h = Math.Max(6f, Px(1.3, z)), w = Math.Max(30f, Px(7, z));
@@ -365,32 +380,23 @@ internal static class Scene3D
         }
     }
 
-    private static Color GetPlayerCarColor(Vehicle? vehicle)
-    {
-        string name = (vehicle?.ModelName ?? "").Trim().ToLowerInvariant();
-        if (name.Contains("spark")) return Color.FromArgb(25, 95, 235);
-        if (name.Contains("falcon") || name.Contains("turbo")) return Color.FromArgb(230, 55, 70);
-        if (name.Contains("vortex") || name.Contains("gt")) return Color.FromArgb(145, 55, 235);
-        if (name.Contains("muscle")) return Color.FromArgb(215, 35, 55);
-        if (name.Contains("truck")) return Color.FromArgb(245, 130, 20);
-
-        return vehicle?.VehicleClass?.Trim().ToLowerInvariant() switch
-        {
-            "muscle" => Color.FromArgb(215, 35, 55),
-            "truck"  => Color.FromArgb(245, 130, 20),
-            "sports" => Color.FromArgb(25, 95, 235),
-            _        => Color.FromArgb(25, 95, 235)
-        };
-    }
-
     public static void Draw(Graphics g, Size size, RaceEngine engine)
     {
         _g = g;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+
         PlayerDriver player = engine.Player;
         Track track = engine.Context.Track;
-        double time = engine.Elapsed, length = track.LengthMeters;
+
+        double time = engine.Elapsed;
+        double length = track.LengthMeters;
         double progress = player.Distance / length;
+
+        int level = engine.Request.LevelNumber;
+
+        // LEVEL 1 CHECK
+        // Level 1 must never show the cave, footballs or giant fan cutters.
+        bool isLevelOne = level <= 1;
 
         foreach (var d in engine.Drivers)
         {
@@ -399,26 +405,41 @@ internal static class Scene3D
         }
 
         double px = Lanes.GetOrCreateValue(player).X;
+
         _camZ = player.Distance - 13.5;
         _camY = Cy(player.Distance) + 5.8;
         _camX = Cx(_camZ) + px * 0.75;
         _slope = (Cx(player.Distance + 30) - Cx(_camZ)) / (player.Distance + 30 - _camZ);
+
         _f = Math.Min(size.Height * 0.98, size.Width * 0.8);
         _cx = size.Width / 2.0;
         _horizon = size.Height * 0.36;
+
+        double shake = player.HitFlashTimer > 0 ? Math.Sin(time * 70) * Math.Min(1, player.HitFlashTimer)
+                     : player.IsBoosted || player.IsNitroActive ? Math.Sin(time * 55) * 0.25 : 0;
+
+        _cx += shake * 7;
+        _horizon += shake * 4;
 
         Sky(size, progress, time);
 
         const double seg = 4;
         double first = Math.Floor(_camZ / seg) * seg;
+
         for (int step = 111; step >= 0; step--)
         {
             bool road = step >= 56;
             int i = step % 56;
-            double z0 = first + i * seg, z1 = z0 + seg;
+
+            double z0 = first + i * seg;
+            double z1 = z0 + seg;
+
             bool odd = (int)(z0 / seg) % 2 == 0;
             double part = z0 / length;
-            bool tunnel = part > 0.45 && part < 0.65;
+
+            // Level 1 explicitly has no tunnel.
+            bool tunnel = false;
+
             double near = Math.Max(z0, _camZ + 2.1);
             if (near >= z1) continue;
 
@@ -429,14 +450,21 @@ internal static class Scene3D
             {
                 if (tunnel)
                 {
-                    V Arc(int k, double az) => At(10 * Math.Cos((-12 + k * 17) * Math.PI / 180),
-                        Math.Max(0, 3 + 10 * Math.Sin((-12 + k * 17) * Math.PI / 180)), az);
+                    V Arc(int k, double az) => At(
+                        10 * Math.Cos((-12 + k * 17) * Math.PI / 180),
+                        Math.Max(0, 3 + 10 * Math.Sin((-12 + k * 17) * Math.PI / 180)),
+                        az
+                    );
+
                     for (int k = 0; k < 12; k++)
                     {
                         double glow = 0.45 + 0.75 * Math.Abs(k - 5.5) / 5.5;
+
                         Poly(Shade(Color.FromArgb(14, odd ? 80 : 100, odd ? 175 : 200), glow),
                             Arc(k, near), Arc(k + 1, near), Arc(k + 1, z1), Arc(k, z1));
-                        if ((int)(z0 / seg) % 5 == 0) Line(Color.DeepSkyBlue, 0.2, Arc(k, z0), Arc(k + 1, z0));
+
+                        if ((int)(z0 / seg) % 5 == 0)
+                            Line(Color.DeepSkyBlue, 0.2, Arc(k, z0), Arc(k + 1, z0));
                     }
                 }
                 else
@@ -445,7 +473,9 @@ internal static class Scene3D
                     {
                         Strip(Color.FromArgb(60, 180, 245), side * Half, side * 9.2, 0, 0);
                         Strip(odd ? Color.FromArgb(190, 45, 90) : Color.FromArgb(165, 35, 75), side * 9.2, side * 9.8, 0, 1.6);
+
                         if (part < 0.82 || part > 1.05) continue;
+
                         Strip(Color.FromArgb(30, 32, 56), side * 9.8, side * 14, 0, 0);
                         Strip(Color.FromArgb(40, odd ? 125 : 140, 225), side * 10.5, side * 11, 1.8, 4.5);
                         Strip(Color.FromArgb(14, 16, 34), side * 11, side * 14, 4.5, 9.5);
@@ -453,23 +483,33 @@ internal static class Scene3D
                 }
 
                 Strip(tunnel ? Color.FromArgb(18, 26, 62) : Color.FromArgb(66, 76, 102), -Half, Half, 0, 0);
+
                 foreach (int side in new[] { -1, 1 })
                     Strip(odd ? Color.FromArgb(230, 55, 85) : Color.White, side * (Half - 0.8), side * Half, 0.02, 0.02);
+
                 if (odd)
                     for (int lane = 1; lane < Track.LaneCount; lane++)
-                        Strip(Color.FromArgb(120, 220, 230, 255), LaneX(lane) - LaneW / 2 - 0.07,
-                            LaneX(lane) - LaneW / 2 + 0.07, 0.02, 0.02);
+                        Strip(Color.FromArgb(120, 220, 230, 255),
+                            LaneX(lane) - LaneW / 2 - 0.07,
+                            LaneX(lane) - LaneW / 2 + 0.07,
+                            0.02, 0.02);
+
                 continue;
             }
 
             bool In(double z) => z >= z0 && z < z1;
 
-            if (!tunnel && (int)(z0 / seg) % 40 == 8) Gantry(z0, time, null);
-            if (In(length)) Gantry(length, time, "🏁 FINISH 🏁");
+            if (!tunnel && (int)(z0 / seg) % 40 == 8)
+                Gantry(z0, time, null);
+
+            if (In(length))
+                Gantry(length, time, "★ FINISH ★");
+
             for (int k = 0; k < 4; k++)
             {
                 double jz = length - 95 + k * 22;
                 if (!In(jz)) continue;
+
                 foreach (int side in new[] { -1, 1 })
                 {
                     Solid(Color.FromArgb(10, 10, 16), side * 11.6, jz, 0, 0.7, 1.7, 1.7, 1.7);
@@ -477,47 +517,86 @@ internal static class Scene3D
                     Flame(At(side * 11.6, 0.78, jz), 7, time, jz + side);
                 }
             }
+
             if (!tunnel && part <= 0.82 && (int)(z0 / seg) % 6 == 0)
+            {
                 foreach (int side in new[] { -1, 1 })
                 {
                     Line(Color.Silver, 0.12, At(side * 10.5, 0, z0), At(side * 10.5, 4.5, z0));
                     Solid(Color.FromArgb(25, 95, 215), side * 10.5, z0, 2.2, 4.5, 0.9, 0.9, 0.1);
                 }
+            }
 
             foreach (var coin in engine.Context.Coins)
+            {
                 if (!coin.IsCollected && In(coin.Distance))
                 {
                     V c = At(LaneX(coin.Lane), 1.1, coin.Distance);
                     if (!Project(c, out var p)) continue;
-                    float r = Px(0.6, c.Z), w = r * (float)Math.Max(0.2, Math.Abs(Math.Cos(time * 4)));
+
+                    float r = Px(0.6, c.Z);
+                    float w = r * (float)Math.Max(0.2, Math.Abs(Math.Cos(time * 4)));
+
                     g.FillEllipse(System.Drawing.Brushes.Gold, p.X - w, p.Y - r, w * 2, r * 2);
                     g.FillEllipse(System.Drawing.Brushes.Orange, p.X - w / 2, p.Y - r / 2, w, r);
                 }
+            }
 
-            foreach (var h in engine.Context.Hurdles.Where(item => In(item.Position + 4)))
+            // IMPORTANT:
+            // In Level 1, do not draw BallHurdle or FanHurdle,
+            // even if an old hurdle list still contains them.
+            foreach (var h in engine.Context.Hurdles.Where(item =>
+                In(item.Position + 4) &&
+                (!isLevelOne || (item is not BallHurdle && item is not FanHurdle))))
+            {
                 DrawHurdle(h, time);
-        }
+            }
 
-        foreach (var d in engine.Drivers
-            .Where(o => o.Distance >= _camZ - 4.0 && o.Distance <= _camZ + 225.0)
-            .OrderByDescending(o => o.Distance))
-        {
-            bool me = ReferenceEquals(d, player);
-            double x = Lanes.GetOrCreateValue(d).X;
-            double up = me ? player.JumpHeight * 3 : 0;
-            Color paint = me
-                ? GetPlayerCarColor(d?.Vehicle ?? player?.Vehicle)
-                : new[] { Color.FromArgb(245, 170, 20), Color.WhiteSmoke, Color.FromArgb(215, 35, 55), Color.SeaGreen }
-                    [Math.Abs((d?.Name ?? "").Sum(ch => (int)ch)) % 4];
-            Car(paint, x, d.Distance, up);
+            foreach (var d in engine.Drivers.Where(o => In(o.Distance)).OrderByDescending(o => o.Distance))
+            {
+                bool me = ReferenceEquals(d, player);
+                double x = Lanes.GetOrCreateValue(d).X;
+                double up = me ? player.JumpHeight * 3 : 0;
 
-            if (me || !Project(At(x, 3, d.Distance), out var tag)) continue;
-            int rank = engine.GetPosition(d);
-            string label = rank == 1 ? "1st" : rank == 2 ? "2nd" : rank == 3 ? "3rd" : rank + "th";
-            float fs = Math.Clamp(Px(0.8, d.Distance), 9f, 26f);
-            using var font = new Font("Segoe UI", fs, FontStyle.Bold | FontStyle.Italic, GraphicsUnit.Pixel);
-            g.FillRectangle(System.Drawing.Brushes.Black, tag.X - fs * 1.2f, tag.Y - fs, fs * 2.4f, fs * 1.4f);
-            g.DrawString(label, font, System.Drawing.Brushes.White, tag.X - fs, tag.Y - fs * 0.95f);
+                Color paint = Color.FromArgb(25, 95, 235);
+
+                if (!me)
+                {
+                    paint = new[] {
+                        Color.FromArgb(245, 170, 20),
+                        Color.WhiteSmoke,
+                        Color.FromArgb(215, 35, 55),
+                        Color.SeaGreen
+                    }[Math.Abs(d.Name.Sum(ch => (int)ch)) % 4];
+                }
+
+                Car(paint, x, d.Distance, up);
+
+                if (me && player.ShieldCharges > 0)
+                {
+                    Disc(Color.FromArgb(55, 70, 190, 255), At(x, 1.4, d.Distance), 3.1);
+                    Disc(Color.FromArgb(70, 200, 240, 255), At(x - 0.4, 1.9, d.Distance), 2.2);
+                }
+
+                if (me || !Project(At(x, 3, d.Distance), out var tag))
+                    continue;
+
+                int rank = engine.GetPosition(d);
+
+                string label = rank == 1 ? "1st" :
+                               rank == 2 ? "2nd" :
+                               rank == 3 ? "3rd" : rank + "th";
+
+                float fs = Math.Clamp(Px(0.8, d.Distance), 9f, 26f);
+
+                using var font = new Font("Segoe UI", fs, FontStyle.Bold | FontStyle.Italic, GraphicsUnit.Pixel);
+
+                g.FillRectangle(System.Drawing.Brushes.Black,
+                    tag.X - fs * 1.2f, tag.Y - fs, fs * 2.4f, fs * 1.4f);
+
+                g.DrawString(label, font, System.Drawing.Brushes.White,
+                    tag.X - fs, tag.Y - fs * 0.95f);
+            }
         }
     }
 }
