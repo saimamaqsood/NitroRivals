@@ -1,4 +1,4 @@
-﻿using System.Drawing.Drawing2D;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using NitroRivals.Drivers;
@@ -569,18 +569,13 @@ internal partial class Scene3D
         PlayerDriver player = engine.Player;
         Track track = engine.Context.Track;
         _track = track;
-<<<<<<< HEAD
         CareerScenery? career = engine.Request.Mode == RaceModes.Level
             ? CareerScenery.ForLevel(engine.Request.LevelNumber) : null;
-=======
-
-        // Road width follows the number of cars: 5 lanes (Bronze) wider, 4 lanes (Silver) as before,
+// Road width follows the number of cars: 5 lanes (Bronze) wider, 4 lanes (Silver) as before,
         // 3 lanes (Gold) a little narrower.
         int laneCount = Track.LaneCount;
         Half = laneCount * LaneW / 2 + (laneCount < 4 ? 0.6 : 0.2);
         Extra = Half - 6.6;
-
->>>>>>> origin/main
         var (shoulder, barrier) = track.Scenery switch
         {
             TrackScenery.Coast => (Color.FromArgb(70, 190, 176), Color.FromArgb(221, 231, 234)),
@@ -702,16 +697,13 @@ internal partial class Scene3D
             if (!tunnel && part <= 0.82 && (int)(z0 / seg) % 6 == 0)
                 foreach (int side in new[] { -1, 1 })
                 {
-<<<<<<< HEAD
                     Line(Color.Silver, 0.12, At(side * 10.5, 0, z0), At(side * 10.5, 4.5, z0));
                     Solid(career?.Accent ?? Color.FromArgb(25, 95, 215), side * 10.5, z0, 2.2, 4.5, 0.9, 0.9, 0.1);
                     if (career != null && (int)(z0 / seg) % 18 == 0)
                         Disc(career.Accent, At(side * 10.5, 4.6, z0), 0.28);
-=======
-                    double sx = side * (10.5 + Extra);
+double sx = side * (10.5 + Extra);
                     Line(Color.Silver, 0.12, At(sx, 0, z0), At(sx, 4.5, z0));
                     Solid(Color.FromArgb(25, 95, 215), sx, z0, 2.2, 4.5, 0.9, 0.9, 0.1);
->>>>>>> origin/main
                 }
 
             // cup races: grandstand with cheering crowd (the finish area keeps its own stand)

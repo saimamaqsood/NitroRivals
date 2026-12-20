@@ -34,27 +34,14 @@ public class LevelsForm : Form
 
         var sub = FormUi.AddLabel(
             _card,
-            "Finish in the top 3 to unlock the next level. Each level adds two hurdles.",
+            "One route, ten environments. Finish in the top 3 to unlock the next level.",
             30,
             60,
             9.5f,
             muted: true);
         sub.Font = new Font("Segoe UI", 9.5f, FontStyle.Italic);
 
-<<<<<<< HEAD
-        var h2 = FormUi.AddLabel(this, "LEVELS", 54 + h1.PreferredWidth + 4, 20, 20f, true);
-        h2.ForeColor = Theme.Orange;
-
-        var chevR = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 20, 20f, true);
-        chevR.ForeColor = Theme.Orange;
-
-        var sub = FormUi.AddLabel(this, "One route, ten environments. Finish in the top 3 to unlock the next level.", 30, 58, 9.5f, muted: true);
-        sub.Font = new Font(sub.Font, FontStyle.Italic);
-
         // Driver Coin Pill
-=======
-        // Driver Coin Pill (top-right inside HUD card)
->>>>>>> origin/main
         var coinCard = FormUi.AddRoundedCard(
             _card,
             x: 708,

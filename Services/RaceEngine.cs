@@ -1,4 +1,4 @@
-﻿using NitroRivals.Drivers;
+using NitroRivals.Drivers;
 using NitroRivals.Models;
 
 namespace NitroRivals.Services;
@@ -10,7 +10,6 @@ public class RaceEngine
     private readonly Dictionary<IDriver, (int Lane, double Distance)> _stoppedRivals = new();
     private int _rivalDamage;
     private double _contactCooldown;
-    private bool _rivalsSettled;
 
     public RaceRequest Request { get; }
     public RaceContext Context { get; }
@@ -108,8 +107,21 @@ public class RaceEngine
 
         if (!IsFinished) CheckCarCollisions();
         if (!IsCrashed) CheckCoinPickups(playerBefore);
-<<<<<<< HEAD
         UpdateRivalStops();
+    }
+
+    private void UpdateDriver(IDriver driver, double dt)
+    {
+        if (driver is PlayerDriver player)
+        {
+            player.Update(dt, Context);
+            return;
+        }
+
+        if (driver is AiDriver ai)
+        {
+            ai.Update(dt, Context);
+        }
     }
 
     private void UpdateRivalStops()
@@ -143,61 +155,6 @@ public class RaceEngine
             occupied.Add(lane);
             double distance = rival.IsFinished ? Context.Track.LengthMeters + FinishSpacing : rival.Distance;
             _stoppedRivals[rival] = (lane, distance);
-=======
-
-        // The player just crossed the line: let the rivals finish too,
-        // so every one of them gets a real finish time and position.
-        if (Player.IsFinished && !_rivalsSettled)
-        {
-            SettleRivals();
-        }
-    }
-
-    private void UpdateDriver(IDriver driver, double dt)
-    {
-        int oldLane = driver.Lane;
-        driver.Update(dt, Context);
-
-        // A rival may not swerve into a car beside it.
-        if (driver is AiDriver ai &&
-            ai.Lane != oldLane &&
-            CarNear(ai, ai.Lane) != null)
-        {
-            ai.SetLane(oldLane);
-        }
-    }
-
-    private void SettleRivals()
-    {
-        _rivalsSettled = true;
-
-        const double step = 0.05;
-        const int maxSteps = 4000;   // 200 seconds safety limit
-        double t = Elapsed;
-
-        for (int i = 0; i < maxSteps; i++)
-        {
-            var running = _drivers
-                .OfType<AiDriver>()
-                .Where(a => !a.IsFinished)
-                .ToList();
-
-            if (running.Count == 0) break;
-
-            t += step;
-
-            foreach (var hurdle in Context.Hurdles)
-            {
-                hurdle.Update(t);
-            }
-
-            foreach (var ai in running)
-            {
-                UpdateDriver(ai, step);
-            }
-
-            KeepRivalsApart();
->>>>>>> origin/main
         }
     }
 

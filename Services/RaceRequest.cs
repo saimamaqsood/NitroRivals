@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using NitroRivals.Drivers;
 using NitroRivals.Hurdles;
 using NitroRivals.Models;
@@ -110,12 +110,7 @@ public static class RaceSetup
             });
         }
     }
-<<<<<<< HEAD
     private static Vehicle LoadEquippedVehicle(out int carId)
-=======
-
-    private static Vehicle LoadEquippedVehicle(ref int carId)
->>>>>>> origin/main
     {
         if (Session.Id <= 0)
         {
