@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Linq;
 using System.Windows.Forms;
 using NitroRivals.Repositories;
@@ -11,12 +13,13 @@ namespace NitroRivals.Forms;
 public class LeaderboardForm : Form
 {
     private readonly Font _italicSubFont = new("Segoe UI", 9.5f, FontStyle.Italic);
-    private readonly Font _badgeFont = new("Segoe UI", 10f, FontStyle.Bold);
-    private readonly Font _podiumRankFont = new("Segoe UI", 11f, FontStyle.Bold);
-    private readonly Font _podiumNameFont = new("Segoe UI", 9.5f, FontStyle.Bold);
+    private readonly Font _badgeFont = new("Segoe UI", 9.5f, FontStyle.Bold);
+    private readonly Font _podiumRankFont = new("Segoe UI Black", 13f, FontStyle.Italic);
+    private readonly Font _podiumNameFont = new("Segoe UI Semibold", 9.8f, FontStyle.Bold);
     private readonly Font _podiumMetaFont = new("Segoe UI", 8.5f, FontStyle.Regular);
-    private readonly Font _buttonFont = new("Segoe UI", 9.5f, FontStyle.Bold);
+    private readonly Font _buttonFont = new("Segoe UI Semibold", 9.5f, FontStyle.Bold);
 
+    private readonly Panel _card;
     private readonly DataGridView _grid;
     private readonly Label _lblBadge;
     private readonly Label _lblHint;
@@ -24,36 +27,32 @@ public class LeaderboardForm : Form
 
     public LeaderboardForm()
     {
-        FormUi.Setup(this, "Nitro Rivals - Leaderboard", 740, 650);
+        FormUi.Setup(this, "Nitro Rivals - Leaderboard", 790, 690);
         BackColor = Theme.Background;
+        DoubleBuffered = true;
         Theme.AddStripe(this);
 
-        // Two-tone Header: » LEADERBOARD «
-        var chevL = FormUi.AddLabel(this, "»", 28, 20, 20f, true);
-        chevL.ForeColor = Theme.Cyan;
+        _card = new Panel
+        {
+            Size = new Size(740, 630),
+            BackColor = Color.Transparent
+        };
+        FormUi.EnableDoubleBuffer(_card);
+        Controls.Add(_card);
 
-        var h1 = FormUi.AddLabel(this, "LEADER", 54, 20, 20f, true);
-        h1.ForeColor = Theme.Cyan;
-
-        var h2 = FormUi.AddLabel(this, "BOARD", 54 + h1.PreferredWidth + 2, 20, 20f, true);
-        h2.ForeColor = Theme.Orange;
-
-        var chevR = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 20, 20f, true);
-        chevR.ForeColor = Theme.Orange;
-
-        var sub = FormUi.AddLabel(this, "Top 20 verified racers ranked by competitive points.", 30, 58, 9.5f, muted: true);
+        var sub = FormUi.AddLabel(_card, "Top 20 verified racers ranked by competitive points.", 30, 58, 9.5f, muted: true);
         sub.Font = _italicSubFont;
 
         // Championship Top-20 Badge Pill
         var badgeCard = FormUi.AddRoundedCard(
-            this,
-            x: 556,
+            _card,
+            x: 546,
             y: 22,
-            width: 156,
+            width: 166,
             height: 40,
             radius: 10,
-            fill: Theme.CardSurface,
-            border: Color.FromArgb(120, 255, 138, 0));
+            fill: Theme.FieldFill,
+            border: Color.FromArgb(140, Theme.Orange));
 
         _lblBadge = new Label
         {
@@ -69,25 +68,25 @@ public class LeaderboardForm : Form
 
         // Podium Spotlight Strip (1st / 2nd / 3rd)
         var podiumCard = FormUi.AddRoundedCard(
-            this,
+            _card,
             x: 28,
-            y: 84,
+            y: 88,
             width: 684,
             height: 76,
             radius: 12,
-            fill: Theme.CardSurface,
-            border: Color.FromArgb(45, 168, 85, 247));
+            fill: Theme.FieldFill,
+            border: Color.FromArgb(90, Theme.Purple));
 
-        (string medal, Color color, int slotX)[] slots =
+        (string rank, Color color, int slotX)[] slots =
         [
-            ("🥇 #1", Color.Gold, 16),
-            ("🥈 #2", Theme.Cyan, 238),
-            ("🥉 #3", Theme.Orange, 460)
+            ("#1", Color.Gold, 14),
+            ("#2", Theme.Cyan, 238),
+            ("#3", Theme.Orange, 462)
         ];
 
         for (int i = 0; i < 3; i++)
         {
-            var (medal, accent, sx) = slots[i];
+            var (rank, accent, sx) = slots[i];
             var slot = FormUi.AddRoundedCard(
                 podiumCard,
                 x: sx,
@@ -95,17 +94,18 @@ public class LeaderboardForm : Form
                 width: 208,
                 height: 52,
                 radius: 8,
-                fill: Theme.Panel,
-                border: Color.FromArgb(55, accent.R, accent.G, accent.B));
+                fill: Theme.CardSurface,
+                border: Color.FromArgb(130, accent));
 
-            var lblMedal = new Label
+            var lblRank = new Label
             {
-                Text = medal,
+                Text = rank,
                 ForeColor = accent,
                 BackColor = Color.Transparent,
                 Font = _podiumRankFont,
-                Location = new Point(10, 6),
-                Size = new Size(56, 20)
+                Location = new Point(10, 12),
+                Size = new Size(44, 28),
+                TextAlign = ContentAlignment.MiddleCenter
             };
 
             var lblDetail = new Label
@@ -114,8 +114,8 @@ public class LeaderboardForm : Form
                 ForeColor = Theme.Text,
                 BackColor = Color.Transparent,
                 Font = _podiumNameFont,
-                Location = new Point(66, 6),
-                Size = new Size(134, 20),
+                Location = new Point(58, 7),
+                Size = new Size(142, 20),
                 AutoEllipsis = true
             };
 
@@ -125,12 +125,12 @@ public class LeaderboardForm : Form
                 ForeColor = Theme.Muted,
                 BackColor = Color.Transparent,
                 Font = _podiumMetaFont,
-                Location = new Point(66, 27),
-                Size = new Size(134, 18),
+                Location = new Point(58, 28),
+                Size = new Size(142, 18),
                 AutoEllipsis = true
             };
 
-            slot.Controls.Add(lblMedal);
+            slot.Controls.Add(lblRank);
             slot.Controls.Add(lblDetail);
             slot.Controls.Add(lblSub);
             _podiumLabels[i] = lblDetail;
@@ -139,38 +139,50 @@ public class LeaderboardForm : Form
 
         // Main Rankings Grid Card
         var gridCard = FormUi.AddRoundedCard(
-            this,
+            _card,
             x: 28,
-            y: 172,
+            y: 178,
             width: 684,
-            height: 382,
-            radius: 14,
-            fill: Theme.CardSurface,
-            border: Color.FromArgb(55, 0, 212, 255));
+            height: 368,
+            radius: 12,
+            fill: Theme.FieldFill,
+            border: Theme.FieldBorder);
 
-        _grid = FormUi.AddGrid(gridCard, 16, 16, 652, 350);
+        _grid = FormUi.AddGrid(gridCard, 12, 12, 660, 344);
+        StyleGrid(_grid);
         _grid.CellFormatting += (_, e) => ApplyPodiumFormatting(_grid, e);
 
         // Action Buttons
-        var btnClose = FormUi.AddButton(this, "BACK    [ESC]", 28, 568, 160, height: 42, primary: false);
-        Theme.StyleButton(btnClose, Theme.Panel, Theme.Text, Theme.PurpleHover);
+        var btnClose = FormUi.AddButton(_card, "BACK    [ESC]", 28, 564, 160, height: 44, primary: false);
+        Theme.StyleButton(btnClose, Theme.FieldFill, Theme.Text, Theme.PurpleHover);
         btnClose.Font = _buttonFont;
         btnClose.Click += (_, _) => Close();
         CancelButton = btnClose;
 
-        var btnRefresh = FormUi.AddButton(this, "↻ REFRESH", 198, 568, 130, height: 42, primary: true);
-        Theme.StyleButton(btnRefresh, Theme.Cyan, Theme.Background, Theme.CyanHover);
-        btnRefresh.Font = _buttonFont;
+        var btnRefresh = FormUi.AddButton(_card, "REFRESH", 200, 564, 145, height: 44, primary: true);
+        Theme.StyleGradientButton(
+            btnRefresh,
+            Theme.Cyan,
+            Theme.TealGlow,
+            Theme.Background,
+            radius: 10,
+            showChevron: true);
+        btnRefresh.Font = new Font("Segoe UI Bold", 9.8f);
         btnRefresh.Click += (_, _) => LoadLeaderboard();
 
         _lblHint = FormUi.AddLabel(
-            this,
+            _card,
             "Rankings update automatically after finished races.",
-            344,
-            580,
+            362,
+            577,
             9.5f,
             muted: true);
         _lblHint.Font = _italicSubFont;
+
+        _card.Paint += OnCardPaint;
+        Load += (_, _) => CenterCard();
+        Resize += (_, _) => { CenterCard(); Invalidate(); };
+        CenterCard();
 
         FormClosed += (_, _) =>
         {
@@ -183,6 +195,83 @@ public class LeaderboardForm : Form
         };
 
         LoadLeaderboard();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        Theme.DrawHudGrid(e.Graphics, ClientRectangle);
+    }
+
+    private void OnCardPaint(object? sender, PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+        var cardRect = new Rectangle(0, 0, _card.Width - 1, _card.Height - 1);
+        using var cardPath = Theme.CreateRoundPath(cardRect, 14);
+        using (var fill = new SolidBrush(Color.FromArgb(228, Theme.CardSurface)))
+            g.FillPath(fill, cardPath);
+
+        using var borderGrad = new LinearGradientBrush(cardRect, Theme.Cyan, Theme.Purple, 45f);
+        using (var border = new Pen(borderGrad, 1.5f))
+            g.DrawPath(border, cardPath);
+
+        using var font = new Font("Segoe UI Black", 22f, FontStyle.Italic);
+        const string part1 = "» LEADER";
+        const string part2 = "BOARD «";
+
+        Size s1 = TextRenderer.MeasureText(g, part1, font, Size.Empty, TextFormatFlags.NoPadding);
+        Size s2 = TextRenderer.MeasureText(g, part2, font, Size.Empty, TextFormatFlags.NoPadding);
+
+        var r1 = new Rectangle(28, 18, s1.Width + 8, s1.Height + 4);
+        var r2 = new Rectangle(28 + s1.Width - 4, 18, s2.Width + 8, s2.Height + 4);
+
+        using var b1 = new LinearGradientBrush(r1, Theme.Cyan, Theme.TealGlow, LinearGradientMode.Vertical);
+        using var b2 = new LinearGradientBrush(r2, Theme.Orange, Theme.Pink, LinearGradientMode.Vertical);
+
+        using var p1 = new GraphicsPath();
+        p1.AddString(part1, font.FontFamily, (int)font.Style, g.DpiY * font.Size / 72f, r1, StringFormat.GenericTypographic);
+        using var p2 = new GraphicsPath();
+        p2.AddString(part2, font.FontFamily, (int)font.Style, g.DpiY * font.Size / 72f, r2, StringFormat.GenericTypographic);
+
+        g.FillPath(b1, p1);
+        g.FillPath(b2, p2);
+    }
+
+    private static void StyleGrid(DataGridView grid)
+    {
+        grid.BackgroundColor = Theme.FieldFill;
+        grid.BorderStyle = BorderStyle.None;
+        grid.GridColor = Theme.CardBorder;
+        grid.EnableHeadersVisualStyles = false;
+        grid.RowHeadersVisible = false;
+        grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        grid.MultiSelect = false;
+
+        grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+        grid.ColumnHeadersDefaultCellStyle.BackColor = Theme.TitleBar;
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Cyan;
+        grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = Theme.TitleBar;
+        grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = Theme.Cyan;
+        grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9.8f, FontStyle.Bold);
+        grid.ColumnHeadersHeight = 40;
+
+        grid.DefaultCellStyle.BackColor = Theme.FieldFill;
+        grid.DefaultCellStyle.ForeColor = Theme.Text;
+        grid.DefaultCellStyle.Font = new Font("Segoe UI", 9.6f);
+        grid.DefaultCellStyle.SelectionBackColor = ColorTranslator.FromHtml("#0B4F6C");
+        grid.DefaultCellStyle.SelectionForeColor = Theme.Text;
+        grid.AlternatingRowsDefaultCellStyle.BackColor = Theme.CardSurface;
+        grid.RowTemplate.Height = 36;
+    }
+
+    private void CenterCard()
+    {
+        int x = Math.Max(0, (ClientSize.Width - _card.Width) / 2);
+        int y = Math.Max(12, (ClientSize.Height - _card.Height) / 2);
+        _card.Location = new Point(x, y);
     }
 
     private void LoadLeaderboard()
@@ -213,7 +302,7 @@ public class LeaderboardForm : Form
         catch (Exception ex)
         {
             _lblHint.Text = "Could not refresh leaderboard.";
-            FormUi.Error("Could not load the leaderboard: " + ex.Message);
+            ThemedDialog.Show(this, "LOAD ERROR", "Could not load the leaderboard: " + ex.Message, Theme.Orange, "OK");
         }
     }
 
@@ -298,11 +387,10 @@ public class LeaderboardForm : Form
             _ => null
         };
 
-              string? colName = grid.Columns[e.ColumnIndex]?.Name;
+        string? colName = grid.Columns[e.ColumnIndex]?.Name;
         if (accent.HasValue && colName is "Position" or "RankTier" or "RankPoints" && e.CellStyle != null)
         {
             e.CellStyle.ForeColor = accent.Value;
         }
     }
-
 }

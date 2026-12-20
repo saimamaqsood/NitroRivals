@@ -1,5 +1,4 @@
-﻿
-using NitroRivals.Drivers;
+﻿using NitroRivals.Drivers;
 using NitroRivals.Models;
 
 namespace NitroRivals.Services;
@@ -9,6 +8,7 @@ public class RaceEngine
     private readonly List<IDriver> _drivers;
     private int _rivalDamage;
     private double _contactCooldown;
+    private bool _rivalsSettled;
 
     public RaceRequest Request { get; }
     public RaceContext Context { get; }
@@ -37,14 +37,12 @@ public class RaceEngine
         PlayerCarId = playerCarId;
 
         // Time Trial is solo: exclude AI drivers.
-        // Other race modes keep all their drivers.
         if (request.Mode == RaceModes.TimeTrial)
         {
             _drivers = drivers
                 .Where(d => d is PlayerDriver)
                 .ToList();
 
-            // Ensure the player is included.
             if (!_drivers.Contains(player))
                 _drivers.Add(player);
         }
@@ -53,11 +51,13 @@ public class RaceEngine
             _drivers = drivers;
         }
 
-        // Start grid: player in lane 2 of 4.
+        // Start grid: player in lane 2.
         Player.SetLane(1);
 
-        // Assign rival lanes only in modes that have AI.
-        int[] rivalLanes = { 0, 2, 3 };
+        // Rivals take every other lane (3 rivals on 4 lanes, 4 rivals on 5 lanes).
+        int[] rivalLanes = Enumerable.Range(0, Track.LaneCount)
+            .Where(l => l != 1)
+            .ToArray();
         var rivals = _drivers.OfType<AiDriver>().ToList();
 
         for (int i = 0; i < rivals.Count; i++)
@@ -83,19 +83,9 @@ public class RaceEngine
 
         foreach (var driver in _drivers)
         {
-            int oldLane = driver.Lane;
-            driver.Update(dt, Context);
-
-            // A rival may not swerve into a car beside it.
-            if (driver is AiDriver ai &&
-                ai.Lane != oldLane &&
-                CarNear(ai, ai.Lane) != null)
-            {
-                ai.SetLane(oldLane);
-            }
+            UpdateDriver(driver, dt);
         }
 
-        // Keep AI racers apart only when AI drivers exist.
         if (_drivers.Any(d => d is AiDriver))
         {
             KeepRivalsApart();
@@ -114,6 +104,60 @@ public class RaceEngine
 
         if (!Player.IsFinished) CheckCarCollisions();
         if (!IsCrashed) CheckCoinPickups(playerBefore);
+
+        // The player just crossed the line: let the rivals finish too,
+        // so every one of them gets a real finish time and position.
+        if (Player.IsFinished && !_rivalsSettled)
+        {
+            SettleRivals();
+        }
+    }
+
+    private void UpdateDriver(IDriver driver, double dt)
+    {
+        int oldLane = driver.Lane;
+        driver.Update(dt, Context);
+
+        // A rival may not swerve into a car beside it.
+        if (driver is AiDriver ai &&
+            ai.Lane != oldLane &&
+            CarNear(ai, ai.Lane) != null)
+        {
+            ai.SetLane(oldLane);
+        }
+    }
+
+    private void SettleRivals()
+    {
+        _rivalsSettled = true;
+
+        const double step = 0.05;
+        const int maxSteps = 4000;   // 200 seconds safety limit
+        double t = Elapsed;
+
+        for (int i = 0; i < maxSteps; i++)
+        {
+            var running = _drivers
+                .OfType<AiDriver>()
+                .Where(a => !a.IsFinished)
+                .ToList();
+
+            if (running.Count == 0) break;
+
+            t += step;
+
+            foreach (var hurdle in Context.Hurdles)
+            {
+                hurdle.Update(t);
+            }
+
+            foreach (var ai in running)
+            {
+                UpdateDriver(ai, step);
+            }
+
+            KeepRivalsApart();
+        }
     }
 
     private IDriver? CarNear(IDriver me, int lane)
@@ -166,8 +210,6 @@ public class RaceEngine
     {
         if (Player.IsJumping || _contactCooldown > 0) return;
 
-        // In Time Trial, _drivers contains only the player,
-        // so there are no rival-car collisions.
         foreach (var other in _drivers)
         {
             if (ReferenceEquals(other, Player) || other.IsFinished) continue;
@@ -207,10 +249,9 @@ public class RaceEngine
     public int GetPosition(IDriver target)
     {
         var ordered = _drivers
-            .OrderByDescending(d => d.Distance)
-            .ThenBy(d => d.FinishTime > 0
-                ? d.FinishTime
-                : double.MaxValue)
+            .OrderBy(d => d.FinishTime > 0 ? 0 : 1)
+            .ThenBy(d => d.FinishTime > 0 ? d.FinishTime : double.MaxValue)
+            .ThenByDescending(d => d.Distance)
             .ToList();
 
         int index = ordered.IndexOf(target);

@@ -1,6 +1,9 @@
 using System;
 using System.Data;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Linq;
 using System.Windows.Forms;
 using NitroRivals.Repositories;
 using NitroRivals.Services;
@@ -10,40 +13,38 @@ namespace NitroRivals.Forms;
 public class ShopForm : Form
 {
     private readonly GarageRepository _repo = new();
+    private readonly Panel _card;
     private readonly DataGridView _grid;
     private readonly Label _lblCoins;
     private readonly Label _lblHint;
     private readonly Button _btnBuy;
+    private readonly Button _btnClose;
 
     public ShopForm()
     {
-        FormUi.Setup(this, "Nitro Rivals - Shop", 940, 560);
+        FormUi.Setup(this, "Nitro Rivals - Shop", 980, 610);
         BackColor = Theme.Background;
+        DoubleBuffered = true;
         Theme.AddStripe(this);
 
-        // Two-tone Header: » CAR SHOP «
-        var chevL = FormUi.AddLabel(this, "»", 28, 20, 20f, true);
-        chevL.ForeColor = Theme.Cyan;
+        _card = new Panel
+        {
+            Size = new Size(924, 544),
+            BackColor = Color.Transparent
+        };
+        FormUi.EnableDoubleBuffer(_card);
+        Controls.Add(_card);
 
-        var h1 = FormUi.AddLabel(this, "CAR", 54, 20, 20f, true);
-        h1.ForeColor = Theme.Cyan;
-
-        var h2 = FormUi.AddLabel(this, "SHOP", 54 + h1.PreferredWidth + 4, 20, 20f, true);
-        h2.ForeColor = Theme.Orange;
-
-        var chevR = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 20, 20f, true);
-        chevR.ForeColor = Theme.Orange;
-
-        // Coin Balance Card
+        // Coin Balance Card (top-right inside HUD card)
         var coinCard = FormUi.AddRoundedCard(
-            this,
-            x: 726,
-            y: 16,
-            width: 186,
+            _card,
+            x: 708,
+            y: 20,
+            width: 188,
             height: 44,
-            radius: 11,
-            fill: Theme.CardSurface,
-            border: Color.FromArgb(95, 163, 255, 18));
+            radius: 10,
+            fill: Theme.FieldFill,
+            border: Color.FromArgb(130, Theme.Lime));
 
         _lblCoins = new Label
         {
@@ -59,45 +60,134 @@ public class ShopForm : Form
 
         // Grid Container Card
         var gridCard = FormUi.AddRoundedCard(
-            this,
+            _card,
             x: 28,
-            y: 74,
-            width: 884,
-            height: 364,
-            radius: 14,
-            fill: Theme.CardSurface,
-            border: Color.FromArgb(45, 0, 212, 255));
+            y: 82,
+            width: 868,
+            height: 360,
+            radius: 12,
+            fill: Theme.FieldFill,
+            border: Theme.FieldBorder);
 
-        _grid = FormUi.AddGrid(gridCard, 16, 16, 852, 332);
+        _grid = FormUi.AddGrid(gridCard, 12, 12, 844, 336);
+        StyleGrid(_grid);
 
         // Action Buttons
-        _btnBuy = FormUi.AddButton(this, "BUY SELECTED CAR    [ENTER]", 28, 456, 240, height: 44);
-        Theme.StyleButton(_btnBuy, Theme.Cyan, Theme.Background, Theme.CyanHover);
-        _btnBuy.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+        _btnBuy = FormUi.AddButton(_card, "BUY SELECTED CAR    [ENTER]", 28, 458, 275, height: 46);
+        Theme.StyleGradientButton(
+            _btnBuy,
+            Theme.Cyan,
+            Theme.TealGlow,
+            Theme.Background,
+            radius: 10,
+            showChevron: true);
+        _btnBuy.Font = new Font("Segoe UI Bold", 10f);
 
-        var btnClose = FormUi.AddButton(this, "BACK    [ESC]", 282, 456, 160, height: 44, primary: false);
-        Theme.StyleButton(btnClose, Theme.Panel, Theme.Text, Theme.PurpleHover);
-        btnClose.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+        _btnClose = FormUi.AddButton(_card, "BACK    [ESC]", 319, 458, 165, height: 46, primary: false);
+        Theme.StyleButton(_btnClose, Theme.FieldFill, Theme.Text, Theme.PurpleHover);
+        _btnClose.Font = new Font("Segoe UI Semibold", 9.5f);
 
         _lblHint = FormUi.AddLabel(
-            this,
+            _card,
             "Select a car from the roster and press Enter or click Buy.",
-            462,
-            468,
+            502,
+            471,
             9.5f,
             muted: true);
-        _lblHint.Font = new Font(_lblHint.Font, FontStyle.Italic);
+        _lblHint.Font = new Font("Segoe UI", 9.5f, FontStyle.Italic);
 
         AcceptButton = _btnBuy;
-        CancelButton = btnClose;
+        CancelButton = _btnClose;
 
         _btnBuy.Click += (_, _) => Buy();
-        btnClose.Click += (_, _) => Close();
+        _btnClose.Click += (_, _) => Close();
         _grid.SelectionChanged += (_, _) => UpdateBuyAction();
         _grid.DataBindingComplete += (_, _) => UpdateBuyAction();
         Shown += (_, _) => UpdateBuyAction();
 
+        _card.Paint += OnCardPaint;
+        Load += (_, _) => CenterCard();
+        Resize += (_, _) => { CenterCard(); Invalidate(); };
+        CenterCard();
+
         LoadData();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        Theme.DrawHudGrid(e.Graphics, ClientRectangle);
+    }
+
+    private void OnCardPaint(object? sender, PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+        var cardRect = new Rectangle(0, 0, _card.Width - 1, _card.Height - 1);
+        using var cardPath = Theme.CreateRoundPath(cardRect, 14);
+        using (var fill = new SolidBrush(Color.FromArgb(228, Theme.CardSurface)))
+            g.FillPath(fill, cardPath);
+
+        using var borderGrad = new LinearGradientBrush(cardRect, Theme.Cyan, Theme.Purple, 45f);
+        using (var border = new Pen(borderGrad, 1.5f))
+            g.DrawPath(border, cardPath);
+
+        using var font = new Font("Segoe UI Black", 22f, FontStyle.Italic);
+        const string part1 = "» CAR ";
+        const string part2 = "SHOP «";
+
+        Size s1 = TextRenderer.MeasureText(g, part1, font, Size.Empty, TextFormatFlags.NoPadding);
+        Size s2 = TextRenderer.MeasureText(g, part2, font, Size.Empty, TextFormatFlags.NoPadding);
+
+        var r1 = new Rectangle(28, 20, s1.Width + 8, s1.Height + 4);
+        var r2 = new Rectangle(28 + s1.Width - 4, 20, s2.Width + 8, s2.Height + 4);
+
+        using var b1 = new LinearGradientBrush(r1, Theme.Cyan, Theme.TealGlow, LinearGradientMode.Vertical);
+        using var b2 = new LinearGradientBrush(r2, Theme.Orange, Theme.Pink, LinearGradientMode.Vertical);
+
+        using var p1 = new GraphicsPath();
+        p1.AddString(part1, font.FontFamily, (int)font.Style, g.DpiY * font.Size / 72f, r1, StringFormat.GenericTypographic);
+        using var p2 = new GraphicsPath();
+        p2.AddString(part2, font.FontFamily, (int)font.Style, g.DpiY * font.Size / 72f, r2, StringFormat.GenericTypographic);
+
+        g.FillPath(b1, p1);
+        g.FillPath(b2, p2);
+    }
+
+    private static void StyleGrid(DataGridView grid)
+    {
+        grid.BackgroundColor = Theme.FieldFill;
+        grid.BorderStyle = BorderStyle.None;
+        grid.GridColor = Theme.CardBorder;
+        grid.EnableHeadersVisualStyles = false;
+        grid.RowHeadersVisible = false;
+        grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        grid.MultiSelect = false;
+
+        grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+        grid.ColumnHeadersDefaultCellStyle.BackColor = Theme.TitleBar;
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Cyan;
+        grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = Theme.TitleBar;
+        grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = Theme.Cyan;
+        grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9.8f, FontStyle.Bold);
+        grid.ColumnHeadersHeight = 40;
+
+        grid.DefaultCellStyle.BackColor = Theme.FieldFill;
+        grid.DefaultCellStyle.ForeColor = Theme.Text;
+        grid.DefaultCellStyle.Font = new Font("Segoe UI", 9.6f);
+        grid.DefaultCellStyle.SelectionBackColor = ColorTranslator.FromHtml("#0B4F6C");
+        grid.DefaultCellStyle.SelectionForeColor = Theme.Text;
+        grid.AlternatingRowsDefaultCellStyle.BackColor = Theme.CardSurface;
+        grid.RowTemplate.Height = 36;
+    }
+
+    private void CenterCard()
+    {
+        int x = Math.Max(0, (ClientSize.Width - _card.Width) / 2);
+        int y = Math.Max(12, (ClientSize.Height - _card.Height) / 2);
+        _card.Location = new Point(x, y);
     }
 
     private void LoadData()
@@ -127,7 +217,7 @@ public class ShopForm : Form
         }
         catch (Exception ex)
         {
-            FormUi.Error("Could not load the shop: " + ex.Message);
+            ThemedDialog.Show(this, "SHOP ERROR", "Could not load the shop: " + ex.Message, Theme.Orange, "OK");
         }
         UpdateBuyAction();
     }
@@ -152,7 +242,11 @@ public class ShopForm : Form
     private void Buy()
     {
         DataRow? row = FormUi.SelectedRow(_grid);
-        if (row == null) { FormUi.Error("Select a car first."); return; }
+        if (row == null)
+        {
+            ThemedDialog.Show(this, "SELECT CAR", "Select a car first.", Theme.Orange, "OK");
+            return;
+        }
         if (row.Field<bool>("Owned") || row.Field<int>("Price") > Session.Coins) return;
 
         try
@@ -166,7 +260,7 @@ public class ShopForm : Form
         }
         catch (Exception ex)
         {
-            FormUi.Error(ex.Message);
+            ThemedDialog.Show(this, "PURCHASE ERROR", ex.Message, Theme.Orange, "OK");
         }
         LoadData();
     }
