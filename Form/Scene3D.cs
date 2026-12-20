@@ -183,6 +183,19 @@ internal partial class Scene3D
         _g.Restore(state);
     }
 
+    private static void RaceCar(int artwork, double x, double z, double up)
+    {
+        double drawZ = Math.Max(z - 2, _camZ + 1.5);
+        if (!Project(At(x, 0, drawZ), out var ground) ||
+            !Project(At(x, up, drawZ), out var raised))
+            return;
+
+        float width = Px(2.85, drawZ);
+        Oval(Color.FromArgb(115, 0, 0, 0), ground.X - 0.56f * width,
+            ground.Y - 0.06f * width, width * 1.12f, width * 0.14f);
+        VehicleArtwork.DrawRear(_g, artwork, raised, width);
+    }
+
     private static void Ball(bool football, double x, double z, double y)
     {
         Disc(Color.FromArgb(80, 0, 0, 0), At(x, 0.05, z), 0.7);
@@ -347,7 +360,11 @@ internal partial class Scene3D
                     new(x + 115, y) });
         }
 
-        if (progress < 0.82) return;
+        if (progress >= 0.82) Fireworks(size, time);
+    }
+
+    private static void Fireworks(Size size, double time)
+    {
         var palette = new[] { Color.Gold, Color.DeepPink, Color.Cyan, Color.Lime, Color.OrangeRed, Color.MediumPurple };
         for (int i = 0; i < 7; i++)
         {
@@ -394,24 +411,6 @@ internal partial class Scene3D
         }
     }
 
-    private static Color GetPlayerCarColor(Vehicle? vehicle)
-    {
-        string name = (vehicle?.ModelName ?? "").Trim().ToLowerInvariant();
-        if (name.Contains("spark")) return Color.FromArgb(25, 95, 235);
-        if (name.Contains("falcon") || name.Contains("turbo")) return Color.FromArgb(230, 55, 70);
-        if (name.Contains("vortex") || name.Contains("gt")) return Color.FromArgb(145, 55, 235);
-        if (name.Contains("muscle")) return Color.FromArgb(215, 35, 55);
-        if (name.Contains("truck")) return Color.FromArgb(245, 130, 20);
-
-        return vehicle?.VehicleClass?.Trim().ToLowerInvariant() switch
-        {
-            "muscle" => Color.FromArgb(215, 35, 55),
-            "truck"  => Color.FromArgb(245, 130, 20),
-            "sports" => Color.FromArgb(25, 95, 235),
-            _        => Color.FromArgb(25, 95, 235)
-        };
-    }
-
     public static void Draw(Graphics g, Size size, RaceEngine engine)
     {
         _g = g;
@@ -419,19 +418,30 @@ internal partial class Scene3D
         PlayerDriver player = engine.Player;
         Track track = engine.Context.Track;
         _track = track;
+        CareerScenery? career = engine.Request.Mode == RaceModes.Level
+            ? CareerScenery.ForLevel(engine.Request.LevelNumber) : null;
         var (shoulder, barrier) = track.Scenery switch
         {
             TrackScenery.Coast => (Color.FromArgb(70, 190, 176), Color.FromArgb(221, 231, 234)),
             TrackScenery.Desert => (Color.FromArgb(218, 150, 77), Color.FromArgb(159, 84, 43)),
             _ => (Color.FromArgb(60, 180, 245), Color.FromArgb(190, 45, 90))
         };
+        if (career != null)
+            (shoulder, barrier) = (career.Shoulder, career.Barrier);
         double time = engine.Elapsed, length = track.LengthMeters;
         double progress = player.Distance / length;
 
+        int playerArtwork = VehicleArtwork.Find(player.Vehicle);
+        int rivalArtwork = playerArtwork;
+        var cars = new List<(IDriver Driver, double Distance, int Artwork)>(engine.Drivers.Count);
         foreach (var d in engine.Drivers)
         {
             var s = Lanes.GetOrCreateValue(d);
-            s.X = double.IsNaN(s.X) ? LaneX(d.Lane) : s.X + (LaneX(d.Lane) - s.X) * 0.25;
+            var pose = engine.GetDisplayPosition(d);
+            double laneX = LaneX(pose.Lane);
+            s.X = engine.IsFinished || d.IsFinished || double.IsNaN(s.X) ? laneX : s.X + (laneX - s.X) * 0.25;
+            int artwork = ReferenceEquals(d, player) ? playerArtwork : ++rivalArtwork % VehicleArtwork.Count;
+            cars.Add((d, pose.Distance, artwork));
         }
 
         double px = Lanes.GetOrCreateValue(player).X;
@@ -443,7 +453,15 @@ internal partial class Scene3D
         _cx = size.Width / 2.0;
         _horizon = size.Height * 0.36;
 
-        Sky(size, progress, time);
+        if (career == null)
+        {
+            Sky(size, progress, time);
+        }
+        else
+        {
+            career.DrawBackdrop(g, size, (float)_horizon);
+            if (career.IsFinale && progress >= 0.75) Fireworks(size, time);
+        }
 
         const double seg = 4;
         double first = Math.Floor(_camZ / seg) * seg;
@@ -470,9 +488,10 @@ internal partial class Scene3D
                     for (int k = 0; k < 12; k++)
                     {
                         double glow = 0.45 + 0.75 * Math.Abs(k - 5.5) / 5.5;
-                        Poly(Shade(Color.FromArgb(14, odd ? 80 : 100, odd ? 175 : 200), glow),
+                        Color tunnelColor = career?.Barrier ?? Color.FromArgb(14, odd ? 80 : 100, odd ? 175 : 200);
+                        Poly(Shade(tunnelColor, glow),
                             Arc(k, near), Arc(k + 1, near), Arc(k + 1, z1), Arc(k, z1));
-                        if ((int)(z0 / seg) % 5 == 0) Line(Color.DeepSkyBlue, 0.2, Arc(k, z0), Arc(k + 1, z0));
+                        if ((int)(z0 / seg) % 5 == 0) Line(career?.Accent ?? Color.DeepSkyBlue, 0.2, Arc(k, z0), Arc(k + 1, z0));
                     }
                 }
                 else
@@ -488,9 +507,14 @@ internal partial class Scene3D
                     }
                 }
 
-                Strip(tunnel ? Color.FromArgb(18, 26, 62) : Color.FromArgb(66, 76, 102), -Half, Half, 0, 0);
+                Color asphalt = career?.Asphalt ?? Color.FromArgb(66, 76, 102);
+                Color pavement = tunnel
+                    ? career == null ? Color.FromArgb(18, 26, 62) : Shade(asphalt, 0.55)
+                    : asphalt;
+                Strip(pavement, -Half, Half, 0, 0);
                 foreach (int side in new[] { -1, 1 })
-                    Strip(odd ? Color.FromArgb(230, 55, 85) : Color.White, side * (Half - 0.8), side * Half, 0.02, 0.02);
+                    Strip(odd ? career?.Accent ?? Color.FromArgb(230, 55, 85) : Color.White,
+                        side * (Half - 0.8), side * Half, 0.02, 0.02);
                 if (odd)
                     for (int lane = 1; lane < Track.LaneCount; lane++)
                         Strip(Color.FromArgb(120, 220, 230, 255), LaneX(lane) - LaneW / 2 - 0.07,
@@ -517,7 +541,9 @@ internal partial class Scene3D
                 foreach (int side in new[] { -1, 1 })
                 {
                     Line(Color.Silver, 0.12, At(side * 10.5, 0, z0), At(side * 10.5, 4.5, z0));
-                    Solid(Color.FromArgb(25, 95, 215), side * 10.5, z0, 2.2, 4.5, 0.9, 0.9, 0.1);
+                    Solid(career?.Accent ?? Color.FromArgb(25, 95, 215), side * 10.5, z0, 2.2, 4.5, 0.9, 0.9, 0.1);
+                    if (career != null && (int)(z0 / seg) % 18 == 0)
+                        Disc(career.Accent, At(side * 10.5, 4.6, z0), 0.28);
                 }
 
             foreach (var coin in engine.Context.Coins)
@@ -534,27 +560,23 @@ internal partial class Scene3D
                 DrawHurdle(h, time);
         }
 
-        foreach (var d in engine.Drivers
-            .Where(o => o.Distance >= _camZ - 4.0 && o.Distance <= _camZ + 225.0)
-            .OrderByDescending(o => o.Distance))
+        foreach (var (d, distance, artwork) in cars
+            .Where(pose => pose.Distance >= _camZ - 4.0 && pose.Distance <= _camZ + 225.0)
+            .OrderByDescending(pose => pose.Distance))
         {
             bool me = ReferenceEquals(d, player);
             double x = Lanes.GetOrCreateValue(d).X;
             double up = me ? player.JumpHeight * 3 : 0;
-            string driverName = d.Name ?? "";
-            Color paint = me
-                ? GetPlayerCarColor(d.Vehicle)
-                : new[] { Color.FromArgb(245, 170, 20), Color.WhiteSmoke, Color.FromArgb(215, 35, 55), Color.SeaGreen }
-                    [Math.Abs(driverName.Sum(ch => (int)ch)) % 4];
-            Car(paint, x, d.Distance, up);
+            RaceCar(artwork, x, distance, up);
 
-            if (me || !Project(At(x, 3, d.Distance), out var tag)) continue;
+            if (me || !Project(At(x, 3, distance), out var tag)) continue;
             int rank = engine.GetPosition(d);
             string label = rank == 1 ? "1st" : rank == 2 ? "2nd" : rank == 3 ? "3rd" : rank + "th";
-            float fs = Math.Clamp(Px(0.8, d.Distance), 9f, 26f);
+            float fs = Math.Clamp(Px(0.8, distance), 9f, 26f);
             using var font = new Font("Segoe UI", fs, FontStyle.Bold | FontStyle.Italic, GraphicsUnit.Pixel);
             g.FillRectangle(System.Drawing.Brushes.Black, tag.X - fs * 1.2f, tag.Y - fs, fs * 2.4f, fs * 1.4f);
             g.DrawString(label, font, System.Drawing.Brushes.White, tag.X - fs, tag.Y - fs * 0.95f);
         }
+        career?.DrawWeather(g, size, time);
     }
 }

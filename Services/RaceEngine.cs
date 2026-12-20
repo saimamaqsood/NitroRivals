@@ -6,7 +6,9 @@ namespace NitroRivals.Services;
 
 public class RaceEngine
 {
+    private const double FinishSpacing = 10;
     private readonly List<IDriver> _drivers;
+    private readonly Dictionary<IDriver, (int Lane, double Distance)> _stoppedRivals = new();
     private int _rivalDamage;
     private double _contactCooldown;
 
@@ -23,6 +25,9 @@ public class RaceEngine
     public double ContactFlash => _contactCooldown;
     public bool IsFinished => Player.IsFinished || IsCrashed;
     public int CoinsCollected { get; private set; }
+
+    public (int Lane, double Distance) GetDisplayPosition(IDriver driver) =>
+        _stoppedRivals.TryGetValue(driver, out var stop) ? stop : (driver.Lane, driver.Distance);
 
     public RaceEngine(
         RaceRequest request,
@@ -108,12 +113,46 @@ public class RaceEngine
             {
                 IsCrashed = true;
                 CrashReason = $"Last life lost to {Player.LastHitHurdle}.";
-                return;
             }
         }
 
-        if (!Player.IsFinished) CheckCarCollisions();
+        if (!IsFinished) CheckCarCollisions();
         if (!IsCrashed) CheckCoinPickups(playerBefore);
+        UpdateRivalStops();
+    }
+
+    private void UpdateRivalStops()
+    {
+        var arriving = _drivers.OfType<AiDriver>()
+            .Where(d => IsFinished || (d.IsFinished && !_stoppedRivals.ContainsKey(d)));
+        if (!arriving.Any()) return;
+
+        var occupied = new HashSet<int>();
+        if (IsFinished)
+        {
+            // Reserve the player's lane on the final frame, even if an AI raced in it earlier.
+            occupied.Add(Player.Lane);
+        }
+        else
+        {
+            foreach (var stop in _stoppedRivals.Values)
+                occupied.Add(stop.Lane);
+        }
+
+        // Keep race distances at the finish line for scoring. Parking positions are for rendering.
+        foreach (var rival in arriving
+            .OrderBy(d => d.IsFinished ? d.FinishTime : double.PositiveInfinity)
+            .ThenByDescending(d => d.Distance))
+        {
+            int preferred = GetDisplayPosition(rival).Lane;
+            int lane = Enumerable.Range(0, Track.LaneCount)
+                .Where(l => !occupied.Contains(l))
+                .OrderBy(l => Math.Abs(l - preferred))
+                .FirstOrDefault(preferred);
+            occupied.Add(lane);
+            double distance = rival.IsFinished ? Context.Track.LengthMeters + FinishSpacing : rival.Distance;
+            _stoppedRivals[rival] = (lane, distance);
+        }
     }
 
     private IDriver? CarNear(IDriver me, int lane)

@@ -33,7 +33,7 @@ public class LevelsForm : Form
         var chevR = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 20, 20f, true);
         chevR.ForeColor = Theme.Orange;
 
-        var sub = FormUi.AddLabel(this, "Finish in the top 3 to unlock the next level. Each level adds two hurdles.", 30, 58, 9.5f, muted: true);
+        var sub = FormUi.AddLabel(this, "One route, ten environments. Finish in the top 3 to unlock the next level.", 30, 58, 9.5f, muted: true);
         sub.Font = new Font(sub.Font, FontStyle.Italic);
 
         // Driver Coin Pill
@@ -104,11 +104,16 @@ public class LevelsForm : Form
     {
         try
         {
-            _grid.DataSource = _repo.GetLevels(Session.Id);
-            FormUi.HideColumns(_grid, "LevelId", "TrackId", "RewardRankPts", "TimesCompleted");
+            DataTable levels = _repo.GetLevels(Session.Id);
+            DataColumn environment = levels.Columns.Add("Environment", typeof(string));
+            environment.SetOrdinal(levels.Columns["TrackName"]!.Ordinal);
+            foreach (DataRow level in levels.Rows)
+                level[environment] = CareerScenery.ForLevel(level.Field<int>("LevelNumber")).Name;
+            _grid.DataSource = levels;
+            FormUi.HideColumns(_grid, "LevelId", "TrackId", "TrackName", "RewardRankPts", "TimesCompleted");
             FormUi.Header(_grid, "LevelNumber", "Level", 55);
             FormUi.Header(_grid, "LevelTitle", "Level name", 190);
-            FormUi.Header(_grid, "TrackName", "Track", 145);
+            FormUi.Header(_grid, "Environment", "Environment", 180);
             FormUi.Header(_grid, "LengthMeters", "Length (m)", 88);
             FormUi.Header(_grid, "CornerCount", "Corners", 74);
             FormUi.Header(_grid, "HurdleCount", "Hurdles", 74);
@@ -137,7 +142,7 @@ public class LevelsForm : Form
         var request = new RaceRequest
         {
             Mode = RaceModes.Level,
-            Title = $"Level {row["LevelNumber"]} - {row["TrackName"]}",
+            Title = $"Level {row["LevelNumber"]} - {row["Environment"]}",
             TrackId = (int)row["TrackId"],
             TrackName = (string)row["TrackName"],
             LengthMeters = Convert.ToDouble(row["LengthMeters"]),

@@ -36,8 +36,6 @@ public static class RaceSetup
 {
     public static RaceEngine Build(RaceRequest request, out int carId)
     {
-        carId = 1;
-
         string trackName = string.IsNullOrWhiteSpace(request.TrackName) ? "City Circuit" : request.TrackName;
         double lengthMeters = request.LengthMeters > 0 ? request.LengthMeters : 1500.0;
         int corners = Math.Max(0, request.CornerCount);
@@ -53,7 +51,7 @@ public static class RaceSetup
         var context = new RaceContext(track, hurdles);
         PopulateCoins(context);
 
-        Vehicle playerCar = LoadEquippedVehicle(ref carId);
+        Vehicle playerCar = LoadEquippedVehicle(out carId);
         var player = new PlayerDriver("Player", playerCar);
 
         var drivers = new List<IDriver> { player };
@@ -89,33 +87,17 @@ public static class RaceSetup
             });
         }
     }
-    private static Vehicle LoadEquippedVehicle(ref int carId)
+    private static Vehicle LoadEquippedVehicle(out int carId)
     {
-        try
+        if (Session.Id <= 0)
         {
-            if (Session.Id > 0)
-            {
-                DataTable garage = new GarageRepository().GetGarage(Session.Id);
-                DataRow? equipped = garage.AsEnumerable().FirstOrDefault(r =>
-                    r.Table.Columns.Contains("IsEquipped") &&
-                    r["IsEquipped"] != DBNull.Value &&
-                    Convert.ToBoolean(r["IsEquipped"]))
-                    ?? garage.AsEnumerable().FirstOrDefault();
-
-                if (equipped != null)
-                {
-                    if (equipped.Table.Columns.Contains("CarId") && equipped["CarId"] != DBNull.Value)
-                        carId = Convert.ToInt32(equipped["CarId"]);
-
-                    return VehicleFactory.FromRow(equipped);
-                }
-            }
+            carId = 1;
+            return VehicleFactory.Create("Sports", "Apex GT", 210, 80, 60);
         }
-        catch
-        {
-            // Fall back to default vehicle if garage lookup fails
-        }
-
-        return VehicleFactory.Create("Sports", "Apex GT", 210, 80, 60);
+        DataTable garage = new GarageRepository().GetGarage(Session.Id);
+        DataRow equipped = garage.AsEnumerable().FirstOrDefault(row => row.Field<bool>("IsEquipped"))
+            ?? throw new InvalidOperationException("Equip a car in the Garage before starting a race.");
+        carId = equipped.Field<int>("CarId");
+        return VehicleFactory.FromRow(equipped);
     }
 }

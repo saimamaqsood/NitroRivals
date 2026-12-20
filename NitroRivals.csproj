@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+    <EmbeddedResource Include="Assets/GarageVehicles.png" LogicalName="NitroRivals.GarageVehicles.png" />
+    <EmbeddedResource Include="Assets/RaceVehicleRears.png" LogicalName="NitroRivals.RaceVehicleRears.png" />
   </ItemGroup>
       <ItemGroup>
     <None Update="appsettings.json">

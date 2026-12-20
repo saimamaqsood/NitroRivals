@@ -57,10 +57,9 @@ public class RaceRepository
                     LAG(ll.LevelId) OVER (ORDER BY ll.LevelNumber) AS PrevLevelId
                 FROM LadderLevels ll
             ),
-            RankedTracks AS (
-                SELECT *, ROW_NUMBER() OVER (ORDER BY TrackId) AS TrackIndex,
-                    COUNT(*) OVER () AS TrackCount
-                FROM Tracks
+            CareerTrack AS (
+                SELECT TOP 1 TrackId, TrackName, TrackLengthMeters, DifficultyRating
+                FROM Tracks ORDER BY TrackId
             )
             SELECT
                 ol.LevelId,
@@ -82,7 +81,7 @@ public class RaceRepository
                     ELSE 0
                 END AS BIT) AS IsUnlocked
             FROM OrderedLevels ol
-            INNER JOIN RankedTracks dt ON dt.TrackIndex = (ol.LevelNumber - 1) % dt.TrackCount + 1
+            CROSS JOIN CareerTrack dt
             LEFT JOIN PlayerLevelProgress plp
                 ON plp.LevelId = ol.LevelId AND plp.PlayerId = @PlayerId
             LEFT JOIN PlayerLevelProgress prev
