@@ -17,15 +17,19 @@ public abstract class DriverBase : IDriver
     private double _stunMultiplier = 1.0;
     private double _padBoostTimer;
     private int _lane = 1;
+
     public void SetLane(int lane)
     {
         Lane = lane;
     }
 
+    /// <summary>
+    /// Only slows the car down to follow the one in front.
+    /// It never moves the car: Update() decides the distance.
+    /// </summary>
     public void HoldBehind(double distance, double speed)
     {
-        Distance = Math.Max(0, distance);
-        Speed = Math.Max(0, speed);
+        Speed = Math.Min(Speed, Math.Max(0, speed * 0.98));
     }
 
     protected DriverBase(string name, Vehicle vehicle)

@@ -4,7 +4,12 @@ public class ThemedDialog : Form
 {
     private ThemedDialog(string title, string message, string buttonText, Color accent, string? secondary = null)
     {
-        int height = secondary is null ? 290 : 360;
+        // Grow the dialog with the number of text lines so nothing hides behind the button.
+        int lineCount = message.Split('\n').Length;
+        int baseHeight = secondary is null ? 290 : 360;
+        int extraHeight = Math.Max(0, lineCount - 4) * 22;
+        int height = baseHeight + extraHeight;
+
         FormUi.Setup(this, "Nitro Rivals", 460, height);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;

@@ -5,7 +5,8 @@ public enum TrackScenery { City, Coast, Desert }
 /// <summary>A race track: a straight distance with corner zones spread along it.</summary>
 public class Track
 {
-    public const int LaneCount = 4;
+    /// <summary>Normally 4 lanes. Bronze cup uses 5 (set by RaceSetup before each race).</summary>
+    public static int LaneCount { get; set; } = 4;
     public const double CornerLength = 80;   // metres
 
     private readonly List<double> _corners = new();

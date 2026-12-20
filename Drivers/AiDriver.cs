@@ -6,7 +6,7 @@ namespace NitroRivals.Drivers;
 /// Computer opponent. Difficulty 1-10 controls speed, cornering, nitro use
 /// and how quickly it reacts to hurdles.
 /// </summary>
- // Saima ne test kiya
+// Saima ne test kiya
 public class AiDriver : DriverBase
 {
     private readonly Random _rng;
@@ -48,7 +48,9 @@ public class AiDriver : DriverBase
 
     protected override void UpdateLane(double dt, RaceContext context)
     {
-        double lookAhead = 40 + 6 * Difficulty;     // 46 .. 100 metres
+        // Look far enough ahead for the current speed, so the car
+        // has time to swerve before it reaches the hurdle.
+        double lookAhead = 45 + 5 * Difficulty + Speed * 1.2;
 
         if (FindThreat(context, Lane, lookAhead) == null)
         {
@@ -56,30 +58,36 @@ public class AiDriver : DriverBase
             return;
         }
 
-        // Higher difficulty reacts faster
-        if (_reaction < 0) _reaction = (11 - Difficulty) * 0.06;
+        // Higher difficulty reacts faster (0.05 .. 0.50 seconds)
+        if (_reaction < 0) _reaction = (11 - Difficulty) * 0.05;
         _reaction -= dt;
         if (_reaction > 0) return;
 
+        // Try the nearest lanes first, and only pick a lane
+        // that is clear of hurdles for a longer stretch.
         var candidates = Enumerable.Range(0, Track.LaneCount)
             .Where(l => l != Lane)
             .OrderBy(l => Math.Abs(l - Lane))
+            .ThenBy(_ => _rng.Next())
             .ToList();
 
         foreach (int lane in candidates)
         {
-            if (FindThreat(context, lane, lookAhead) == null)
+            if (FindThreat(context, lane, lookAhead + 15) == null)
             {
                 Lane = lane;
-                break;
+                _reaction = -1;
+                return;
             }
         }
-        _reaction = -1;
+
+        // No free lane right now: try again on the next tick.
+        _reaction = 0;
     }
 
     private Hurdle? FindThreat(RaceContext context, int lane, double lookAhead) =>
         context.Hurdles.FirstOrDefault(h =>
             h is not NitroRivals.Hurdles.BoostPad && h.Lane == lane &&
-            h.Position >= Distance - 1 &&
+            h.Position >= Distance - 3 &&
             h.Position - Distance <= lookAhead);
 }

@@ -1,24 +1,46 @@
 ﻿using System;
+using System.Data;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Windows.Forms;
 
 namespace NitroRivals.Forms;
 
-/// <summary>Helpers so every screen has a cohesive modern racing look. Colours come from Theme.cs.</summary>
+/// <summary>Helpers so every screen has a cohesive HUD/glass racing look. Colours come from Theme.cs.</summary>
 public static class FormUi
 {
     public static readonly Color Bg = Theme.Background;
-    public static readonly Color Field = Theme.Panel;
-    public static readonly Color CardSurface = Color.FromArgb(17, 28, 45);
-    public static readonly Color CardBorder = Color.FromArgb(30, 50, 74);
-    public static readonly Color Border = Color.FromArgb(45, 62, 95);
+    public static readonly Color Field = Theme.FieldFill;
+    public static readonly Color CardSurface = Theme.CardSurface;
+    public static readonly Color CardBorder = Theme.CardBorder;
+    public static readonly Color Border = Theme.FieldBorder;
     public static readonly Color Accent = Theme.Cyan;
     public static readonly Color AccentHover = Theme.CyanHover;
     public static readonly Color Cyan = Theme.Cyan;
     public static readonly Color Muted = Theme.Muted;
+
+    private static readonly Font BaseFont = new("Segoe UI", 10f, FontStyle.Regular);
+    private static readonly Font BoldFont = new("Segoe UI", 10f, FontStyle.Bold);
+    private static readonly Font InputFont = new("Segoe UI", 10.5f, FontStyle.Regular);
+    private static readonly Font NumericFont = new("Segoe UI Semibold", 10f, FontStyle.Regular);
+    private static readonly Font ComboFont = new("Segoe UI", 10f, FontStyle.Regular);
+    private static readonly Font ComboSelectedFont = new("Segoe UI", 10f, FontStyle.Bold);
+    private static readonly Font ButtonFont = new("Segoe UI Semibold", 10f, FontStyle.Bold);
+    private static readonly Font GridHeaderFont = new("Segoe UI Semibold", 9.8f, FontStyle.Bold);
+    private static readonly Font GridCellFont = new("Segoe UI", 9.6f, FontStyle.Regular);
+
+    private sealed class FullScreenState
+    {
+        public bool IsFullScreen;
+        public FormWindowState PreviousWindowState;
+        public Point PreviousLocation;
+    }
+
+    private static readonly ConditionalWeakTable<Form, FullScreenState> FullScreenStates = new();
 
     public static void Setup(Form f, string title, int width, int height, bool startMaximized = false)
     {
@@ -31,8 +53,8 @@ public static class FormUi
         f.MaximizeBox = true;
         f.KeyPreview = true;
         f.BackColor = Bg;
-        f.ForeColor = Color.FromArgb(248, 250, 252);
-        f.Font = new Font("Segoe UI", 10f, FontStyle.Regular);
+        f.ForeColor = Theme.Text;
+        f.Font = BaseFont;
 
         EnableDoubleBuffer(f);
 
@@ -44,9 +66,13 @@ public static class FormUi
 
     public static void EnableDoubleBuffer(Control control)
     {
-        typeof(Control).GetProperty("DoubleBuffered",
-            BindingFlags.NonPublic | BindingFlags.Instance)?
-            .SetValue(control, true, null);
+        try
+        {
+            typeof(Control).GetProperty("DoubleBuffered",
+                BindingFlags.NonPublic | BindingFlags.Instance)?
+                .SetValue(control, true, null);
+        }
+        catch { /* ignore if restricted */ }
     }
 
     public static void CenterControlsOnResize(Form form, int designWidth, int designHeight)
@@ -76,61 +102,77 @@ public static class FormUi
 
     private static void AttachFullScreenToggle(Form form, int normalWidth, int normalHeight)
     {
-        if (form.Tag is bool) return;
-        form.Tag = false;
+        if (FullScreenStates.TryGetValue(form, out _)) return;
+
+        var state = new FullScreenState
+        {
+            IsFullScreen = false,
+            PreviousWindowState = form.WindowState,
+            PreviousLocation = form.Location
+        };
+        FullScreenStates.Add(form, state);
 
         form.KeyDown += (_, e) =>
         {
             if (e.KeyCode != Keys.F11) return;
             e.Handled = true;
 
-            bool isFull = form.Tag is true;
-            if (!isFull)
+            if (!state.IsFullScreen)
             {
+                state.PreviousWindowState = form.WindowState;
+                state.PreviousLocation = form.Location;
                 form.FormBorderStyle = FormBorderStyle.None;
                 form.WindowState = FormWindowState.Maximized;
-                form.Tag = true;
+                state.IsFullScreen = true;
             }
             else
             {
                 form.FormBorderStyle = FormBorderStyle.Sizable;
-                form.WindowState = FormWindowState.Normal;
+                form.WindowState = state.PreviousWindowState == FormWindowState.Maximized
+                    ? FormWindowState.Normal
+                    : state.PreviousWindowState;
                 form.ClientSize = new Size(normalWidth, normalHeight);
-                form.StartPosition = FormStartPosition.CenterScreen;
-                form.Tag = false;
+
+                Rectangle workingArea = Screen.FromControl(form).WorkingArea;
+                int x = workingArea.Left + Math.Max(0, (workingArea.Width - form.Width) / 2);
+                int y = workingArea.Top + Math.Max(0, (workingArea.Height - form.Height) / 2);
+                form.Location = new Point(x, y);
+
+                state.IsFullScreen = false;
             }
         };
     }
 
-    public static GraphicsPath CreateRoundedPath(Rectangle rect, int radius)
-    {
-        int d = Math.Max(1, radius * 2);
-        var path = new GraphicsPath();
-        path.AddArc(rect.X, rect.Y, d, d, 180, 90);
-        path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
-        path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
-        path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
-    }
+    public static GraphicsPath CreateRoundedPath(Rectangle rect, int radius) =>
+        Theme.CreateRoundPath(rect, radius);
 
     public static void DrawRoundedBox(Graphics g, Rectangle bounds, int radius,
-        Color fill, Color border, float borderWidth = 1.2f)
+        Color fill, Color border, float borderWidth = 1.2f, bool accentGradient = false)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(bounds.X, bounds.Y,
             Math.Max(1, bounds.Width - 1), Math.Max(1, bounds.Height - 1));
-        using var path = CreateRoundedPath(rect, radius);
+        using var path = Theme.CreateRoundPath(rect, radius);
         using var brush = new SolidBrush(fill);
-        using var pen = new Pen(border, borderWidth);
         g.FillPath(brush, path);
-        g.DrawPath(pen, path);
+
+        if (accentGradient)
+        {
+            using var grad = new LinearGradientBrush(rect, Theme.Cyan, Theme.Purple, 45f);
+            using var pen = new Pen(grad, Math.Max(1.5f, borderWidth));
+            g.DrawPath(pen, path);
+        }
+        else
+        {
+            using var pen = new Pen(border, borderWidth);
+            g.DrawPath(pen, path);
+        }
     }
 
     public static Panel AddRoundedCard(Control parent, int x, int y, int width, int height,
-        int radius = 12, Color? fill = null, Color? border = null)
+        int radius = 14, Color? fill = null, Color? border = null, bool accentBorder = false)
     {
-        Color cardFill = fill ?? CardSurface;
+        Color cardFill = fill ?? Color.FromArgb(228, CardSurface);
         Color cardBorder = border ?? CardBorder;
 
         var card = new Panel
@@ -140,7 +182,8 @@ public static class FormUi
             BackColor = Color.Transparent
         };
         EnableDoubleBuffer(card);
-        card.Paint += (_, e) => DrawRoundedBox(e.Graphics, card.ClientRectangle, radius, cardFill, cardBorder);
+        card.Paint += (_, e) => DrawRoundedBox(e.Graphics, card.ClientRectangle, radius, cardFill, cardBorder, 1.2f, accentBorder);
+        card.Resize += (_, _) => card.Invalidate();
         parent.Controls.Add(card);
         return card;
     }
@@ -148,14 +191,22 @@ public static class FormUi
     public static Label AddLabel(Control parent, string text, int x, int y,
         float size = 10f, bool bold = false, bool muted = false)
     {
+        Font font = Math.Abs(size - 10f) < 0.01f
+            ? (bold ? BoldFont : BaseFont)
+            : new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular);
+
         var l = new Label
         {
             Text = text,
             AutoSize = true,
             Location = new Point(x, y),
-            Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular),
-            ForeColor = muted ? Muted : Color.FromArgb(248, 250, 252)
+            BackColor = Color.Transparent,
+            Font = font,
+            ForeColor = muted ? Muted : Theme.Text
         };
+        if (!ReferenceEquals(font, BaseFont) && !ReferenceEquals(font, BoldFont))
+            l.Disposed += (_, _) => font.Dispose();
+
         parent.Controls.Add(l);
         return l;
     }
@@ -167,7 +218,7 @@ public static class FormUi
             Location = new Point(x, y),
             Width = width,
             BackColor = Field,
-            ForeColor = Color.FromArgb(248, 250, 252),
+            ForeColor = Theme.Text,
             BorderStyle = BorderStyle.FixedSingle,
             UseSystemPasswordChar = password
         };
@@ -176,7 +227,7 @@ public static class FormUi
     }
 
     public static TextBox AddRoundedTextBox(Control parent, int x, int y, int width,
-        int height = 38, bool password = false, string? placeholder = null)
+        int height = 40, bool password = false, string? placeholder = null)
     {
         bool focused = false;
         var wrapper = new Panel
@@ -188,27 +239,39 @@ public static class FormUi
         };
         EnableDoubleBuffer(wrapper);
 
-        wrapper.Paint += (_, e) =>
-        {
-            Color borderColor = focused ? Accent : Border;
-            DrawRoundedBox(e.Graphics, wrapper.ClientRectangle, 8, Field, borderColor);
-        };
-
         var box = new TextBox
         {
             BorderStyle = BorderStyle.None,
             BackColor = Field,
-            ForeColor = Color.FromArgb(248, 250, 252),
-            Location = new Point(12, Math.Max(4, (height - 20) / 2)),
-            Width = Math.Max(40, width - 24),
+            ForeColor = Theme.Text,
+            Font = InputFont,
+            Location = new Point(14, 10),
+            Width = Math.Max(40, width - 28),
             UseSystemPasswordChar = password
         };
         if (!string.IsNullOrEmpty(placeholder))
             box.PlaceholderText = placeholder;
 
+        void CenterBox()
+        {
+            box.Left = 14;
+            box.Width = Math.Max(40, wrapper.Width - 28);
+            box.Top = Math.Max(6, (wrapper.Height - box.PreferredHeight) / 2);
+        }
+
+        wrapper.Paint += (_, e) =>
+        {
+            Color borderColor = focused ? Accent : Border;
+            float borderWidth = focused ? 1.5f : 1f;
+            DrawRoundedBox(e.Graphics, wrapper.ClientRectangle, 8, Field, borderColor, borderWidth);
+        };
+
         box.Enter += (_, _) => { focused = true; wrapper.Invalidate(); };
         box.Leave += (_, _) => { focused = false; wrapper.Invalidate(); };
         wrapper.Click += (_, _) => box.Focus();
+        wrapper.SizeChanged += (_, _) => { CenterBox(); wrapper.Invalidate(); };
+        wrapper.HandleCreated += (_, _) => CenterBox();
+        CenterBox();
 
         wrapper.Controls.Add(box);
         parent.Controls.Add(wrapper);
@@ -221,13 +284,14 @@ public static class FormUi
         var n = new NumericUpDown
         {
             Location = new Point(x, y),
-            Width = width,
+            Size = new Size(width, 36),
             Minimum = min,
             Maximum = max,
-            Value = value,
+            Value = Math.Clamp(value, min, max),
             BackColor = Field,
-            ForeColor = Color.FromArgb(248, 250, 252),
-            BorderStyle = BorderStyle.FixedSingle
+            ForeColor = Theme.Text,
+            BorderStyle = BorderStyle.FixedSingle,
+            Font = NumericFont
         };
         parent.Controls.Add(n);
         return n;
@@ -238,10 +302,10 @@ public static class FormUi
         var c = new ComboBox
         {
             Location = new Point(x, y),
-            Width = width,
+            Size = new Size(width, 36),
             DropDownStyle = ComboBoxStyle.DropDownList,
             BackColor = Field,
-            ForeColor = Color.FromArgb(248, 250, 252),
+            ForeColor = Theme.Text,
             FlatStyle = FlatStyle.Flat
         };
 
@@ -252,26 +316,24 @@ public static class FormUi
             c.DrawItem += (_, e) =>
             {
                 if (e.Index < 0) return;
-                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
                 bool selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
-                Color bg = selected ? Color.FromArgb(26, 48, 76) : Field;
+                Color bg = selected ? ColorTranslator.FromHtml("#0B4F6C") : Field;
 
                 using (var brush = new SolidBrush(bg))
-                    e.Graphics.FillRectangle(brush, e.Bounds);
-
-                using (var pen = new Pen(Accent, 1f))
-                    e.Graphics.DrawRectangle(pen, e.Bounds.X, e.Bounds.Y,
-                        e.Bounds.Width - 1, e.Bounds.Height - 1);
+                    g.FillRectangle(brush, e.Bounds);
 
                 string text = c.GetItemText(c.Items[e.Index]) ?? string.Empty;
-                using var font = new Font("Segoe UI", 10f, FontStyle.Bold);
+                Font font = selected ? ComboSelectedFont : ComboFont;
                 TextRenderer.DrawText(
-                    e.Graphics,
+                    g,
                     text,
                     font,
                     new Rectangle(e.Bounds.X + 10, e.Bounds.Y, Math.Max(0, e.Bounds.Width - 20), e.Bounds.Height),
-                    Color.FromArgb(248, 250, 252),
+                    selected ? Theme.CyanHover : Theme.Text,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
             };
         }
@@ -281,27 +343,24 @@ public static class FormUi
     }
 
     public static Button AddButton(Control parent, string text, int x, int y, int width,
-        int height = 38, bool primary = true)
+        int height = 44, bool primary = true)
     {
-        Color baseColor = primary ? Accent : Field;
-        Color hoverColor = primary ? AccentHover : Color.FromArgb(36, 50, 80);
-
         var b = new Button
         {
             Text = text,
             Location = new Point(x, y),
             Size = new Size(width, height),
             FlatStyle = FlatStyle.Flat,
-            BackColor = baseColor,
-            // cyan is bright, so the primary button gets dark text for readability
-            ForeColor = primary ? Theme.Background : Color.FromArgb(248, 250, 252),
-            Font = new Font("Segoe UI", 10f, primary ? FontStyle.Bold : FontStyle.Regular),
-            Cursor = Cursors.Hand
+            Cursor = Cursors.Hand,
+            Font = ButtonFont
         };
-        b.FlatAppearance.BorderSize = primary ? 0 : 1;
-        b.FlatAppearance.BorderColor = primary ? Accent : Border;
-        b.FlatAppearance.MouseOverBackColor = hoverColor;
-        b.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(0, 170, 210) : Color.FromArgb(18, 26, 44);
+        b.FlatAppearance.BorderSize = 0;
+
+        if (primary)
+            Theme.StyleGradientButton(b, Theme.Cyan, Theme.TealGlow, Theme.Background, radius: 10, showChevron: false);
+        else
+            Theme.StyleButton(b, Field, Theme.Text, Theme.PurpleHover);
+
         parent.Controls.Add(b);
         return b;
     }
@@ -313,8 +372,9 @@ public static class FormUi
             Text = text,
             AutoSize = true,
             Location = new Point(x, y),
+            BackColor = Color.Transparent,
             LinkColor = Cyan,
-            ActiveLinkColor = Color.FromArgb(248, 250, 252),
+            ActiveLinkColor = Theme.Orange,
             VisitedLinkColor = Cyan
         };
         parent.Controls.Add(l);
@@ -336,19 +396,30 @@ public static class FormUi
             MultiSelect = false,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
             BackgroundColor = Field,
-            BorderStyle = BorderStyle.FixedSingle,
-            GridColor = Border,
+            BorderStyle = BorderStyle.None,
+            GridColor = CardBorder,
             EnableHeadersVisualStyles = false
         };
-        g.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(30, 41, 68);
+        EnableDoubleBuffer(g);
+
+        g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+        g.ColumnHeadersDefaultCellStyle.BackColor = Theme.TitleBar;
         g.ColumnHeadersDefaultCellStyle.ForeColor = Cyan;
-        g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-        g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Color.FromArgb(30, 41, 68);
+        g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Theme.TitleBar;
         g.ColumnHeadersDefaultCellStyle.SelectionForeColor = Cyan;
+        g.ColumnHeadersDefaultCellStyle.Font = GridHeaderFont;
+        g.ColumnHeadersDefaultCellStyle.Padding = new Padding(8, 6, 8, 6);
+        g.ColumnHeadersHeight = 40;
+
         g.DefaultCellStyle.BackColor = Field;
-        g.DefaultCellStyle.ForeColor = Color.FromArgb(248, 250, 252);
-        g.DefaultCellStyle.SelectionBackColor = Theme.Purple;
-        g.DefaultCellStyle.SelectionForeColor = Color.FromArgb(248, 250, 252);
+        g.DefaultCellStyle.ForeColor = Theme.Text;
+        g.DefaultCellStyle.SelectionBackColor = ColorTranslator.FromHtml("#0B4F6C");
+        g.DefaultCellStyle.SelectionForeColor = Theme.Text;
+        g.DefaultCellStyle.Font = GridCellFont;
+        g.DefaultCellStyle.Padding = new Padding(8, 4, 8, 4);
+        g.AlternatingRowsDefaultCellStyle.BackColor = CardSurface;
+        g.RowTemplate.Height = 36;
+
         parent.Controls.Add(g);
         return g;
     }
@@ -367,12 +438,30 @@ public static class FormUi
         if (weight.HasValue) item.FillWeight = weight.Value;
     }
 
-    public static System.Data.DataRow? SelectedRow(DataGridView grid) =>
-        (grid.CurrentRow?.DataBoundItem as System.Data.DataRowView)?.Row;
+    public static DataRow? SelectedRow(DataGridView grid)
+    {
+        if (grid.CurrentRow?.DataBoundItem is DataRowView drv)
+            return drv.Row;
+        if (grid.SelectedRows.Count > 0 && grid.SelectedRows[0].DataBoundItem is DataRowView selected)
+            return selected.Row;
+        return null;
+    }
 
-    public static void Error(string message) =>
-        MessageBox.Show(message, "Nitro Rivals", MessageBoxButtons.OK, MessageBoxIcon.Error);
+    public static void Error(string message)
+    {
+        Form? owner = Form.ActiveForm;
+        if (owner != null)
+            ThemedDialog.Show(owner, "ERROR", message, Theme.Orange, "OK");
+        else
+            MessageBox.Show(message, "Nitro Rivals", MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
 
-    public static void Info(string message) =>
-        MessageBox.Show(message, "Nitro Rivals", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    public static void Info(string message, string title = "INFO")
+    {
+        Form? owner = Form.ActiveForm;
+        if (owner != null)
+            ThemedDialog.Show(owner, title, message, Theme.Cyan, "OK");
+        else
+            MessageBox.Show(message, "Nitro Rivals", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
 }

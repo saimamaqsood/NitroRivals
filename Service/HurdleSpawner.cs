@@ -53,6 +53,58 @@ public static class HurdleSpawner
         return hurdles;
     }
 
+    /// <summary>
+    /// Cup-specific spawner: fewer boost pads, guaranteed obstacles, and trickier
+    /// lane/combo patterns for Bronze (rivals=4), Silver (rivals=3), and Gold (rivals=2).
+    /// </summary>
+    public static List<Hurdle> CreateCup(Track track, int hurdleCount, int difficultyLevel, int rivals, Random? rng = null)
+    {
+        rng ??= new Random();
+        var hurdles = new List<Hurdle>();
+        double margin = Math.Min(160, track.LengthMeters * 0.12);
+        double span = Math.Max(100, track.LengthMeters - 2 * margin);
+        int difficulty = Math.Clamp(difficultyLevel, 1, 10);
+        int count = Math.Max(1, hurdleCount);
+
+        int boostInterval = rivals switch
+        {
+            4 => 8,   // Bronze: occasional boost pad
+            3 => 12,  // Silver: rare boost pad
+            _ => 999  // Gold: no free boost pads
+        };
+
+        int lastLane = -1;
+
+        for (int i = 0; i < count; i++)
+        {
+            double position = margin + span * (i + 0.25 + rng.NextDouble() * 0.5) / count;
+            int lane = rng.Next(Track.LaneCount);
+            if (Track.LaneCount > 1 && lane == lastLane)
+                lane = (lane + 1) % Track.LaneCount;
+
+            if (i > 0 && i % boostInterval == 0)
+            {
+                hurdles.Add(new BoostPad(position, lane));
+            }
+            else
+            {
+                hurdles.Add(CreateObstacle(track, difficulty, position, lane, i, rng));
+
+                // Silver & Gold cups add tricky adjacent-lane follow-ups
+                bool addFollowUp = (rivals == 3 && i % 4 == 2) || (rivals <= 2 && i % 2 == 1);
+                if (addFollowUp && Track.LaneCount >= 2 && position + 28 < track.LengthMeters - margin * 0.5)
+                {
+                    int sideLane = (lane + 1) % Track.LaneCount;
+                    hurdles.Add(CreateObstacle(track, difficulty, position + 28, sideLane, i + count, rng));
+                }
+            }
+
+            lastLane = lane;
+        }
+
+        return hurdles;
+    }
+
     private static Hurdle CreateObstacle(Track track, int level, double position, int lane, int index, Random rng)
     {
         double part = position / track.LengthMeters;

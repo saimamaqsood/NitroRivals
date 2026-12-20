@@ -1,4 +1,9 @@
-﻿using NitroRivals.Models;
+﻿using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Windows.Forms;
+using NitroRivals.Models;
 using NitroRivals.Repositories;
 using NitroRivals.Services;
 
@@ -17,78 +22,153 @@ public class MainMenuForm : Form
 
     public MainMenuForm()
     {
-        NitroRivals.Services.SoundService.StartBackgroundMusic();
+        SoundService.StartBackgroundMusic();
         string[] screens = Session.IsAdmin ? AdminScreens : PlayerScreens;
         int rows = (screens.Length + 1) / 2;
-        int containerWidth = 620;
-        int height = 215 + rows * 72 + 78;
+        int containerWidth = 640;
+        int height = 228 + rows * 74 + 86;
         _contentHeight = height;
 
-        FormUi.Setup(this, "Nitro Rivals - Main Menu", containerWidth, height);
+        FormUi.Setup(this, "Nitro Rivals - Main Menu", containerWidth + 48, height + 40);
         BackColor = Theme.Background;
+        DoubleBuffered = true;
         Theme.AddStripe(this);
 
-        // Centered container so everything stays in the middle when resized or maximized
         _menuContainer = new Panel
         {
             Size = new Size(containerWidth, height),
             BackColor = Color.Transparent
         };
+        FormUi.EnableDoubleBuffer(_menuContainer);
         Controls.Add(_menuContainer);
 
-        // Title in two colours
-        var h1 = FormUi.AddLabel(_menuContainer, "MAIN", 30, 18, 26f, true);
-        h1.ForeColor = Theme.Cyan;
-        var h2 = FormUi.AddLabel(_menuContainer, "MENU", 30 + h1.PreferredWidth + 6, 18, 26f, true);
-        h2.ForeColor = Theme.Orange;
-
-        var lblWelcome = FormUi.AddLabel(_menuContainer,
-            Session.IsAdmin ? $"Administrator: {Session.Username}" : $"Welcome, {Session.Username}",
-            32, 76, 12.5f);
-        lblWelcome.ForeColor = Theme.Text;
+        var lblWelcome = FormUi.AddLabel(
+            _menuContainer,
+            Session.IsAdmin ? $"ADMINISTRATOR  //  {Session.Username}" : $"DRIVER  //  {Session.Username}",
+            34, 82, 11.5f, bold: true);
+        lblWelcome.ForeColor = Theme.CyanHover;
 
         if (!Session.IsAdmin)
         {
-            _lblCoins = FormUi.AddLabel(_menuContainer, $"Coins: {Session.Coins}", 32, 108, 12.5f, bold: true);
+            _lblCoins = FormUi.AddLabel(_menuContainer, $"Coins: {Session.Coins:N0}", 34, 112, 12f, bold: true);
             _lblCoins.ForeColor = Theme.Lime;
         }
+        else
+        {
+            var lblRole = FormUi.AddLabel(_menuContainer, "ACCESS LEVEL: FULL CONTROL", 34, 112, 10f, muted: true);
+            lblRole.ForeColor = Theme.Orange;
+        }
 
-        Color[] fill  = { Theme.Cyan, Theme.Purple, Theme.Lime, Theme.Orange, Theme.Pink };
-        Color[] hover = { Theme.CyanHover, Theme.PurpleHover,
-                          ControlPaint.Light(Theme.Lime), Theme.OrangeHover,
-                          ControlPaint.Light(Theme.Pink) };
+        Color[] fill = { Theme.Cyan, Theme.Purple, Theme.Lime, Theme.Orange, Theme.Pink };
+        Color[] hover =
+        {
+            Theme.CyanHover,
+            Theme.PurpleHover,
+            ControlPaint.Light(Theme.Lime, 0.18f),
+            Theme.OrangeHover,
+            ControlPaint.Light(Theme.Pink, 0.18f)
+        };
 
-        int btnWidth = 275;
+        int btnWidth = 281;
         int btnHeight = 58;
-        int colGap = 10;
+        int colGap = 14;
         int rowGap = 72;
 
         for (int i = 0; i < screens.Length; i++)
         {
             string name = screens[i];
-            int x = 30 + (i % 2) * (btnWidth + colGap);
-            int y = 156 + (i / 2) * rowGap;
-            var btn = FormUi.AddButton(_menuContainer, name, x, y, btnWidth, btnHeight);
-            btn.Font = new Font(btn.Font.FontFamily, 11.5f, FontStyle.Bold);
-
+            int x = 34 + (i % 2) * (btnWidth + colGap);
+            int y = 160 + (i / 2) * rowGap;
             int k = i % fill.Length;
-            // purple is dark so it gets white text; the bright colours get dark text
-            Color text = k == 1 ? Theme.Text : Theme.Background;
-            Theme.StyleButton(btn, fill[k], text, hover[k]);
 
-            btn.Click += (s, e) => Open(name);
+            // Purple is dark so it gets white text; bright neon colors get dark text
+            Color textColor = k == 1 ? Theme.Text : Theme.Background;
+
+            var btn = FormUi.AddButton(_menuContainer, name, x, y, btnWidth, btnHeight);
+            btn.Font = new Font("Segoe UI Semibold", 11.5f, FontStyle.Bold);
+            Theme.StyleGradientButton(
+                btn,
+                fill[k],
+                hover[k],
+                textColor,
+                radius: 10,
+                showChevron: true);
+            btn.Click += (_, _) => Open(name);
         }
 
-        var logout = FormUi.AddButton(_menuContainer, "Logout", 30, height - 64, 560, 46, primary: false);
-        logout.Font = new Font(logout.Font.FontFamily, 11f, FontStyle.Bold);
-        Theme.StyleButton(logout, Theme.Panel, Theme.Pink, Color.FromArgb(27, 37, 71));
+        int dividerY = 160 + rows * rowGap + 6;
+        var divider = new Panel
+        {
+            Location = new Point(34, dividerY),
+            Size = new Size(containerWidth - 68, 2),
+            BackColor = Theme.CardBorder
+        };
+        _menuContainer.Controls.Add(divider);
+
+        var logout = FormUi.AddButton(_menuContainer, "LOGOUT", 34, dividerY + 18, containerWidth - 68, 46, primary: false);
+        logout.Font = new Font("Segoe UI Semibold", 10.5f, FontStyle.Bold);
+        Theme.StyleButton(logout, Theme.FieldFill, Theme.Pink, ColorTranslator.FromHtml("#2B1A33"));
         logout.FlatAppearance.BorderSize = 1;
         logout.FlatAppearance.BorderColor = Theme.Pink;
-        logout.Click += (s, e) => Close();
+        logout.Click += (_, _) => Close();
 
+        _menuContainer.Paint += OnContainerPaint;
         Load += (_, _) => CenterMenu();
-        Resize += (_, _) => CenterMenu();
+        Resize += (_, _) => { CenterMenu(); Invalidate(); };
         CenterMenu();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        Theme.DrawHudGrid(e.Graphics, ClientRectangle);
+    }
+
+    private void OnContainerPaint(object? sender, PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        var cardRect = new Rectangle(0, 0, _menuContainer.Width - 1, _menuContainer.Height - 1);
+        using var cardPath = Theme.CreateRoundPath(cardRect, 14);
+        using (var fill = new SolidBrush(Color.FromArgb(232, Theme.CardSurface)))
+            g.FillPath(fill, cardPath);
+
+        using var borderGrad = new LinearGradientBrush(cardRect, Theme.Cyan, Theme.Purple, 45f);
+        using (var border = new Pen(borderGrad, 1.5f))
+            g.DrawPath(border, cardPath);
+
+        DrawMainMenuHeader(g, new Rectangle(34, 18, _menuContainer.Width - 68, 52));
+    }
+
+    private static void DrawMainMenuHeader(Graphics g, Rectangle bounds)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+        using var font = new Font("Segoe UI Black", 26f, FontStyle.Italic);
+        const string leftWord = "MAIN";
+        const string rightWord = "MENU";
+
+        Size leftSize = TextRenderer.MeasureText(g, leftWord, font, bounds.Size, TextFormatFlags.NoPadding);
+        Size rightSize = TextRenderer.MeasureText(g, rightWord, font, bounds.Size, TextFormatFlags.NoPadding);
+        const int gap = 12;
+        int y = bounds.Y + (bounds.Height - leftSize.Height) / 2;
+
+        var leftRect = new Rectangle(bounds.X, y, leftSize.Width + 6, leftSize.Height + 4);
+        var rightRect = new Rectangle(bounds.X + leftSize.Width + gap, y, rightSize.Width + 6, rightSize.Height + 4);
+
+        using var leftGrad = new LinearGradientBrush(leftRect, Theme.Cyan, Theme.TealGlow, LinearGradientMode.Vertical);
+        using var rightGrad = new LinearGradientBrush(rightRect, Theme.Orange, Theme.Pink, LinearGradientMode.Vertical);
+
+        using var leftPath = new GraphicsPath();
+        leftPath.AddString(leftWord, font.FontFamily, (int)font.Style, g.DpiY * font.Size / 72f, leftRect, StringFormat.GenericTypographic);
+
+        using var rightPath = new GraphicsPath();
+        rightPath.AddString(rightWord, font.FontFamily, (int)font.Style, g.DpiY * font.Size / 72f, rightRect, StringFormat.GenericTypographic);
+
+        g.FillPath(leftGrad, leftPath);
+        g.FillPath(rightGrad, rightPath);
     }
 
     private void CenterMenu()
@@ -119,7 +199,7 @@ public class MainMenuForm : Form
         }
         catch (Exception ex)
         {
-            FormUi.Error("Could not open " + screen + ": " + ex.Message);
+            ThemedDialog.Show(this, "OPEN ERROR", "Could not open " + screen + ": " + ex.Message, Theme.Orange, "OK");
         }
         RefreshCoins();
     }
@@ -130,7 +210,7 @@ public class MainMenuForm : Form
         try
         {
             Session.Coins = new GarageRepository().GetCoins(Session.Id);
-            _lblCoins.Text = $"Coins: {Session.Coins}";
+            _lblCoins.Text = $"Coins: {Session.Coins:N0}";
         }
         catch { /* leave the old value */ }
     }

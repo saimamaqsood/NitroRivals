@@ -15,9 +15,16 @@ internal partial class Scene3D
     private sealed class Smooth { public double X = double.NaN; }
     private static readonly ConditionalWeakTable<IDriver, Smooth> Lanes = new();
 
-    private const double LaneW = 3.2, Half = 6.6;
+    private const double LaneW = 3.2;
+
+    // Half = half the road width. It follows Track.LaneCount (5 / 4 / 3 lanes) and is set in Draw().
+    // Extra = how far everything beside the road moves compared to the old 4-lane road (Half 6.6).
+    private static double Half = 6.6, Extra = 0;
     private static double _camX, _camY, _camZ, _slope, _f, _cx, _horizon;
     private static Graphics _g = null!;
+
+    /// <summary>Set by RaceForm: crowd, gantry banner and sunset are used in cup races only.</summary>
+    public static bool CupMode;
 
     // road shape: bends left / right and goes up / down
     private static Track _track = null!;
@@ -283,17 +290,96 @@ internal partial class Scene3D
         }
     }
 
-    /// <summary>Steel bridge with signal lamps; the last one carries the FINISH board.</summary>
+    // ------------------------------------------------------------ cup trackside crowd
+    private static double Hash(int k) => Math.Abs(Math.Sin(k * 12.9898) * 43758.5453) % 1;
+
+    private static readonly Color[] Shirts =
+    {
+        Color.Crimson, Color.DodgerBlue, Color.Gold, Color.MediumSeaGreen, Color.Orange, Color.MediumOrchid, Color.WhiteSmoke, Color.DeepPink
+    };
+    private static readonly Color[] Skins =
+    {
+        Color.FromArgb(241, 194, 150), Color.FromArgb(198, 134, 92), Color.FromArgb(141, 85, 54), Color.FromArgb(255, 219, 180)
+    };
+    private static readonly Color[] Hairs =
+    {
+        Color.FromArgb(30, 22, 18), Color.FromArgb(90, 55, 30), Color.FromArgb(200, 160, 70), Color.FromArgb(120, 40, 30), Color.FromArgb(25, 25, 30)
+    };
+
+    /// <summary>One spectator: bobbing body, hair, head, and either waving arms or a waving flag.</summary>
+    private static void Person(double x, double z, double y, int id, double time)
+    {
+        Color shirt = Shirts[id % Shirts.Length];
+        Color skin = Skins[(id / 3) % Skins.Length];
+        Color hair = Hairs[(id / 5) % Hairs.Length];
+        double yy = y + Math.Abs(Math.Sin(time * 6 + id)) * 0.18;
+        double wave = Math.Sin(time * 8 + id) * 0.4;
+
+        Poly(shirt, At(x - 0.42, yy, z), At(x + 0.42, yy, z), At(x + 0.35, yy + 1.0, z), At(x - 0.35, yy + 1.0, z));
+        Poly(Shade(shirt, 0.7), At(x - 0.42, yy, z), At(x + 0.42, yy, z), At(x + 0.4, yy + 0.25, z), At(x - 0.4, yy + 0.25, z));
+
+        int kind = id % 4;
+        if (kind == 0)          // waving a flag on a stick
+        {
+            Line(skin, 0.18, At(x + 0.38, yy + 0.8, z), At(x + 0.75, yy + 1.7, z));
+            Line(Color.Silver, 0.07, At(x + 0.75, yy + 1.5, z), At(x + 0.75, yy + 3.2, z));
+            double tip = 0.8 + wave * 0.5;
+            Poly(Shirts[(id / 2 + 3) % Shirts.Length], At(x + 0.75, yy + 3.2, z), At(x + 0.75 + tip, yy + 2.95, z), At(x + 0.75, yy + 2.6, z));
+        }
+        else if (kind == 1)     // both arms up
+        {
+            Line(skin, 0.18, At(x - 0.38, yy + 0.8, z), At(x - 0.8, yy + 1.8 + wave, z));
+            Line(skin, 0.18, At(x + 0.38, yy + 0.8, z), At(x + 0.8, yy + 1.8 - wave, z));
+        }
+        else if (kind == 2)     // one arm up
+        {
+            Line(skin, 0.18, At(x + 0.38, yy + 0.8, z), At(x + 0.8, yy + 1.8 + wave, z));
+        }
+
+        Disc(hair, At(x, yy + 1.52, z), 0.34);
+        Disc(skin, At(x, yy + 1.38, z), 0.3);
+    }
+
+    /// <summary>Stepped grandstand with three rows of colourful cheering fans, one segment long.</summary>
+    private static void Crowd(int side, double z0, double seg, double time)
+    {
+        double zc = z0 + seg / 2;
+        double[] tierX = { 11.6 + Extra, 13.6 + Extra, 15.6 + Extra };
+        double[] tierY = { 0.9, 1.8, 2.7 };
+
+        Solid(Color.FromArgb(30, 32, 54), side * (17.4 + Extra), zc, 0, 4.2, 1.2, 1.2, seg);
+        Solid(Color.FromArgb(50, 52, 80), side * tierX[2], zc, 0, tierY[2], 2.2, 2.2, seg);
+        Solid(Color.FromArgb(58, 60, 92), side * tierX[1], zc, 0, tierY[1], 2.2, 2.2, seg);
+        Solid(Color.FromArgb(66, 68, 104), side * tierX[0], zc, 0, tierY[0], 2.2, 2.2, seg);
+
+        int idx = (int)Math.Floor(z0 / seg);
+        double flagX = side * (16.6 + Extra);
+        Poly(Shirts[((idx % 8) + 8) % 8], At(flagX, 4.2, z0 + 0.4), At(flagX, 4.2, z0 + 1.6), At(flagX, 3.3, z0 + 1.0));
+
+        if (z0 - _camZ > 110) return;   // far away: stand only, keeps the game smooth
+
+        for (int row = 2; row >= 0; row--)      // back row first
+            for (int n = 3; n >= 0; n--)
+            {
+                int id = Math.Abs(idx * 12 + row * 4 + n + (side > 0 ? 5000 : 0));
+                double z = z0 + (n + 0.2 + 0.6 * Hash(id)) * seg / 4;
+                double x = side * (tierX[row] + (Hash(id + 17) - 0.5) * 1.2);
+                Person(x, z, tierY[row], id, time);
+            }
+    }
+
+    /// <summary>Steel bridge with signal lamps; the board is the CHAMPIONSHIP CUP sign or the FINISH sign.</summary>
     private static void Gantry(double z, double time, string? text)
     {
         if (z - _camZ < 9.0) return;
 
+        double gw = Half + 2.9;   // half length of the bridge beams (9.5 on the old 4-lane road)
         Color steel = Color.FromArgb(28, 32, 52);
         foreach (double x in new[] { -Half - 2.2, Half + 2.2 })
             Line(steel, 0.6, At(x, 0, z), At(x * 0.93, 7.4, z));
-        Line(steel, 0.3, At(-9.5, 6, z), At(9.5, 6, z));
-        Line(steel, 0.3, At(-9.5, 7.4, z), At(9.5, 7.4, z));
-        for (double x = -9.5; x < 9; x += 1.4)
+        Line(steel, 0.3, At(-gw, 6, z), At(gw, 6, z));
+        Line(steel, 0.3, At(-gw, 7.4, z), At(gw, 7.4, z));
+        for (double x = -gw; x < gw - 0.5; x += 1.4)
         {
             Line(steel, 0.14, At(x, 6, z), At(x + 0.7, 7.4, z));
             Line(steel, 0.14, At(x + 0.7, 7.4, z), At(x + 1.4, 6, z));
@@ -307,13 +393,21 @@ internal partial class Scene3D
                         At(x + k * 0.45, 5.75 + r * 0.6, z - 0.1), 0.16);
         }
         if (text == null || !Project(At(0, 8.6, z), out var p)) return;
-        float h = Math.Max(6f, Px(1.3, z)), w = Math.Max(30f, Px(7, z));
+
+        bool cup = text.StartsWith("CHAMPIONSHIP");
+        float h = Math.Max(6f, Px(cup ? 1.6 : 1.3, z)), w = Math.Max(30f, Px(cup ? 11 : 7, z));
         var board = new RectangleF(p.X - w / 2, p.Y - h / 2, w, h);
-        using var font = new Font("Segoe UI", Math.Max(4f, h * 0.6f), FontStyle.Bold, GraphicsUnit.Pixel);
-        using var back = new SolidBrush(Color.FromArgb(225, 190, 20, 60));
-        using var centre = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        using var font = new Font("Segoe UI", Math.Max(4f, h * (cup ? 0.55f : 0.6f)), FontStyle.Bold, GraphicsUnit.Pixel);
+        using var back = new SolidBrush(cup ? Color.FromArgb(245, 10, 10, 12) : Color.FromArgb(225, 190, 20, 60));
+        using var textBrush = new SolidBrush(cup ? Color.FromArgb(255, 200, 40) : Color.White);
+        using var centre = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
         _g.FillRectangle(back, board);
-        _g.DrawString(text, font, System.Drawing.Brushes.White, board, centre);
+        if (cup)
+        {
+            using var edge = new Pen(Color.FromArgb(255, 200, 40), Math.Max(1f, h * 0.06f));
+            _g.DrawRectangle(edge, board.X, board.Y, board.Width, board.Height);
+        }
+        _g.DrawString(text, font, textBrush, board, centre);
     }
 
     private static void Sky(Size size, double progress, double time)
@@ -325,6 +419,9 @@ internal partial class Scene3D
             TrackScenery.Desert => (Color.FromArgb(150, 63, 101), Color.FromArgb(255, 190, 119), Color.FromArgb(167, 94, 56)),
             _ => (Color.FromArgb(22, 26, 100), Color.FromArgb(122, 134, 203), Color.FromArgb(26, 31, 68))
         };
+        if (CupMode)
+            (zenith, horizon, ground) = (Color.FromArgb(6, 8, 36), Color.FromArgb(78, 44, 120), Color.FromArgb(14, 12, 36));
+
         using (var back = new LinearGradientBrush(new PointF(0, 0), new PointF(0, size.Height),
                    zenith, ground))
         {
@@ -335,7 +432,61 @@ internal partial class Scene3D
             };
             _g.FillRectangle(back, 0, 0, size.Width, size.Height);
         }
-        if (_track.Scenery == TrackScenery.City)
+
+        if (CupMode)
+        {
+            float y = (float)_horizon;
+            // twinkling stars
+            for (int i = 0; i < 90; i++)
+            {
+                float tw = (float)(0.5 + 0.5 * Math.Sin(time * 2 + i));
+                using var star = new SolidBrush(Color.FromArgb((int)(120 + 110 * tw), 255, 255, 255));
+                _g.FillEllipse(star, i * 137 % size.Width, i * 53 % Math.Max(1, (int)(y * 0.75)), 2, 2);
+            }
+            // big moon with glow
+            float mr = size.Width * 0.04f;
+            using (var moonGlow = new SolidBrush(Color.FromArgb(40, 200, 220, 255)))
+                _g.FillEllipse(moonGlow, size.Width * 0.78f - mr * 2, y * 0.3f - mr * 2, mr * 4, mr * 4);
+            using (var moon = new SolidBrush(Color.FromArgb(255, 245, 250, 255)))
+                _g.FillEllipse(moon, size.Width * 0.78f - mr, y * 0.3f - mr, mr * 2, mr * 2);
+            // two skyline layers with lit windows and blinking antennas
+            for (int layer = 0; layer < 2; layer++)
+            {
+                Color body = layer == 0 ? Color.FromArgb(38, 30, 80) : Color.FromArgb(20, 16, 50);
+                int bw = layer == 0 ? 34 : 46;
+                using var bb = new SolidBrush(body);
+                for (int x = -10, n = 0; x < size.Width; x += bw + 4, n++)
+                {
+                    int bh = (layer == 0 ? 40 : 22) + (n * 37 + layer * 19) % (layer == 0 ? 90 : 60);
+                    _g.FillRectangle(bb, x, y - bh, bw, bh);
+                    if (layer == 0 && n % 5 == 0)
+                    {
+                        using var pen = new Pen(Color.FromArgb(90, 90, 120), 2);
+                        _g.DrawLine(pen, x + bw / 2, y - bh, x + bw / 2, y - bh - 18);
+                        if ((int)(time * 2) % 2 == 0)
+                            _g.FillEllipse(System.Drawing.Brushes.Red, x + bw / 2 - 2, y - bh - 21, 5, 5);
+                    }
+                    for (int wy = 6; wy < bh - 4; wy += 9)
+                        for (int wx = 5; wx < bw - 4; wx += 9)
+                            if ((n * 7 + wx * 3 + wy * 5) % 4 != 0)
+                            {
+                                Color wc = (n + wx + wy) % 3 == 0 ? Color.FromArgb(255, 210, 90) : Color.FromArgb(120, 210, 255);
+                                using var wb = new SolidBrush(Color.FromArgb(layer == 0 ? 220 : 120, wc));
+                                _g.FillRectangle(wb, x + wx, y - bh + wy, 4, 5);
+                            }
+                }
+            }
+            // sweeping searchlights
+            for (int s = 0; s < 3; s++)
+            {
+                float bx = size.Width * (0.2f + 0.3f * s);
+                float ang = (float)Math.Sin(time * 0.7 + s * 2) * 0.5f;
+                using var beam = new SolidBrush(Color.FromArgb(28, 200, 230, 255));
+                _g.FillPolygon(beam, new PointF[] { new(bx - 6, y), new(bx + 6, y),
+                    new(bx + 6 + ang * y * 1.2f + 40, 0), new(bx - 6 + ang * y * 1.2f - 40, 0) });
+            }
+        }
+        else if (_track.Scenery == TrackScenery.City)
         {
             for (int i = 0; i < 80; i++)
                 _g.FillEllipse(System.Drawing.Brushes.White, i * 137 % size.Width,
@@ -418,8 +569,18 @@ internal partial class Scene3D
         PlayerDriver player = engine.Player;
         Track track = engine.Context.Track;
         _track = track;
+<<<<<<< HEAD
         CareerScenery? career = engine.Request.Mode == RaceModes.Level
             ? CareerScenery.ForLevel(engine.Request.LevelNumber) : null;
+=======
+
+        // Road width follows the number of cars: 5 lanes (Bronze) wider, 4 lanes (Silver) as before,
+        // 3 lanes (Gold) a little narrower.
+        int laneCount = Track.LaneCount;
+        Half = laneCount * LaneW / 2 + (laneCount < 4 ? 0.6 : 0.2);
+        Extra = Half - 6.6;
+
+>>>>>>> origin/main
         var (shoulder, barrier) = track.Scenery switch
         {
             TrackScenery.Coast => (Color.FromArgb(70, 190, 176), Color.FromArgb(221, 231, 234)),
@@ -483,7 +644,7 @@ internal partial class Scene3D
             {
                 if (tunnel)
                 {
-                    V Arc(int k, double az) => At(10 * Math.Cos((-12 + k * 17) * Math.PI / 180),
+                    V Arc(int k, double az) => At((10 + Extra) * Math.Cos((-12 + k * 17) * Math.PI / 180),
                         Math.Max(0, 3 + 10 * Math.Sin((-12 + k * 17) * Math.PI / 180)), az);
                     for (int k = 0; k < 12; k++)
                     {
@@ -498,12 +659,12 @@ internal partial class Scene3D
                 {
                     foreach (int side in new[] { -1, 1 })
                     {
-                        Strip(shoulder, side * Half, side * 9.2, 0, 0);
-                        Strip(odd ? barrier : Shade(barrier, 0.78), side * 9.2, side * 9.8, 0, 1.6);
+                        Strip(shoulder, side * Half, side * (9.2 + Extra), 0, 0);
+                        Strip(odd ? barrier : Shade(barrier, 0.78), side * (9.2 + Extra), side * (9.8 + Extra), 0, 1.6);
                         if (part < 0.82 || part > 1.05) continue;
-                        Strip(Color.FromArgb(30, 32, 56), side * 9.8, side * 14, 0, 0);
-                        Strip(Color.FromArgb(40, odd ? 125 : 140, 225), side * 10.5, side * 11, 1.8, 4.5);
-                        Strip(Color.FromArgb(14, 16, 34), side * 11, side * 14, 4.5, 9.5);
+                        Strip(Color.FromArgb(30, 32, 56), side * (9.8 + Extra), side * (14 + Extra), 0, 0);
+                        Strip(Color.FromArgb(40, odd ? 125 : 140, 225), side * (10.5 + Extra), side * (11 + Extra), 1.8, 4.5);
+                        Strip(Color.FromArgb(14, 16, 34), side * (11 + Extra), side * (14 + Extra), 4.5, 9.5);
                     }
                 }
 
@@ -524,7 +685,7 @@ internal partial class Scene3D
 
             bool In(double z) => z >= z0 && z < z1;
 
-            if (!tunnel && (int)(z0 / seg) % 40 == 8) Gantry(z0, time, null);
+            if (!tunnel && (int)(z0 / seg) % 40 == 8) Gantry(z0, time, CupMode ? "CHAMPIONSHIP CUP" : null);
             if (In(length)) Gantry(length, time, "🏁 FINISH 🏁");
             for (int k = 0; k < 4; k++)
             {
@@ -532,19 +693,31 @@ internal partial class Scene3D
                 if (!In(jz)) continue;
                 foreach (int side in new[] { -1, 1 })
                 {
-                    Solid(Color.FromArgb(10, 10, 16), side * 11.6, jz, 0, 0.7, 1.7, 1.7, 1.7);
-                    Solid(Color.FromArgb(55, 58, 84), side * 11.6, jz, 0.7, 0.78, 1.3, 1.3, 1.3);
-                    Flame(At(side * 11.6, 0.78, jz), 7, time, jz + side);
+                    double jx = side * (11.6 + Extra);
+                    Solid(Color.FromArgb(10, 10, 16), jx, jz, 0, 0.7, 1.7, 1.7, 1.7);
+                    Solid(Color.FromArgb(55, 58, 84), jx, jz, 0.7, 0.78, 1.3, 1.3, 1.3);
+                    Flame(At(jx, 0.78, jz), 7, time, jz + side);
                 }
             }
             if (!tunnel && part <= 0.82 && (int)(z0 / seg) % 6 == 0)
                 foreach (int side in new[] { -1, 1 })
                 {
+<<<<<<< HEAD
                     Line(Color.Silver, 0.12, At(side * 10.5, 0, z0), At(side * 10.5, 4.5, z0));
                     Solid(career?.Accent ?? Color.FromArgb(25, 95, 215), side * 10.5, z0, 2.2, 4.5, 0.9, 0.9, 0.1);
                     if (career != null && (int)(z0 / seg) % 18 == 0)
                         Disc(career.Accent, At(side * 10.5, 4.6, z0), 0.28);
+=======
+                    double sx = side * (10.5 + Extra);
+                    Line(Color.Silver, 0.12, At(sx, 0, z0), At(sx, 4.5, z0));
+                    Solid(Color.FromArgb(25, 95, 215), sx, z0, 2.2, 4.5, 0.9, 0.9, 0.1);
+>>>>>>> origin/main
                 }
+
+            // cup races: grandstand with cheering crowd (the finish area keeps its own stand)
+            if (CupMode && !tunnel && (part < 0.82 || part > 1.05) && z0 - _camZ > 3)
+                foreach (int cupSide in new[] { -1, 1 })
+                    Crowd(cupSide, z0, seg, time);
 
             foreach (var coin in engine.Context.Coins)
                 if (!coin.IsCollected && In(coin.Distance))

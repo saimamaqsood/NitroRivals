@@ -30,6 +30,9 @@ public class RaceRequest
     public int? CupEntryId { get; set; }
     public int? RoundNumber { get; set; }
     public int? PersonalBestMs { get; set; }
+
+    /// <summary>Number of AI rivals. 3 normally; cups: Bronze 4, Silver 3, Gold 2.</summary>
+    public int Rivals { get; set; } = 3;
 }
 
 public static class RaceSetup
@@ -39,15 +42,35 @@ public static class RaceSetup
         string trackName = string.IsNullOrWhiteSpace(request.TrackName) ? "City Circuit" : request.TrackName;
         double lengthMeters = request.LengthMeters > 0 ? request.LengthMeters : 1500.0;
         int corners = Math.Max(0, request.CornerCount);
+        int hurdleCount = Math.Max(0, request.HurdleCount);
         int levelNumber = Math.Max(1, request.LevelNumber);
         int difficulty = Math.Clamp(request.AiDifficulty, 1, 10);
+        int hurdleDifficulty = Math.Max(levelNumber, difficulty);
+
+        // One lane per car: Bronze 5 cars = 5 lanes, Silver 4 = 4 lanes, Gold 3 = 3 lanes.
+        // Every other mode keeps 3 rivals and 4 lanes.
+        int rivals = request.Mode == RaceModes.Cup ? Math.Clamp(request.Rivals, 2, 4) : 3;
+        Track.LaneCount = rivals + 1;
+
+        // Cup-only overrides: longer tracks, trickier corners, and guaranteed hurdles.
+        if (request.Mode == RaceModes.Cup)
+        {
+            (lengthMeters, corners, hurdleCount, hurdleDifficulty) = rivals switch
+            {
+                4 => (Math.Max(lengthMeters, 2000.0), Math.Max(corners, 5), Math.Max(hurdleCount, 8), Math.Max(hurdleDifficulty, 3)),   // Bronze
+                3 => (Math.Max(lengthMeters, 3200.0), Math.Max(corners, 8), Math.Max(hurdleCount, 15), Math.Max(hurdleDifficulty, 6)),  // Silver
+                _ => (Math.Max(lengthMeters, 4500.0), Math.Max(corners, 12), Math.Max(hurdleCount, 24), Math.Max(hurdleDifficulty, 9))  // Gold
+            };
+        }
 
         var track = new Track(trackName, lengthMeters, corners);
         var hurdles = request.Mode == RaceModes.Level
             ? HurdleSpawner.CreateCareer(track, levelNumber)
-            : HurdleSpawner.Create(track, Math.Max(0, request.HurdleCount),
-                Math.Max(levelNumber, difficulty),
-                request.Mode == RaceModes.TimeTrial ? new Random(request.TrackId) : null);
+            : request.Mode == RaceModes.Cup
+                ? HurdleSpawner.CreateCup(track, hurdleCount, hurdleDifficulty, rivals)
+                : HurdleSpawner.Create(track, hurdleCount,
+                    hurdleDifficulty,
+                    request.Mode == RaceModes.TimeTrial ? new Random(request.TrackId) : null);
         var context = new RaceContext(track, hurdles);
         PopulateCoins(context);
 
@@ -58,7 +81,7 @@ public static class RaceSetup
 
         if (request.Mode != RaceModes.TimeTrial)
         {
-            for (int i = 1; i <= 3; i++)
+            for (int i = 1; i <= rivals; i++)
             {
                 Vehicle aiCar = VehicleFactory.Create("Muscle", $"Rival {i}", 195, 75, 50);
                 drivers.Add(new AiDriver($"Rival {i}", aiCar, difficulty));
@@ -87,7 +110,12 @@ public static class RaceSetup
             });
         }
     }
+<<<<<<< HEAD
     private static Vehicle LoadEquippedVehicle(out int carId)
+=======
+
+    private static Vehicle LoadEquippedVehicle(ref int carId)
+>>>>>>> origin/main
     {
         if (Session.Id <= 0)
         {
