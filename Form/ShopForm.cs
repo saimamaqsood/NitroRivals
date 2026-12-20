@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Data;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.IO;
 using System.Linq;
 using System.Windows.Forms;
+using NitroRivals.Models;
 using NitroRivals.Repositories;
 using NitroRivals.Services;
 
@@ -13,7 +13,10 @@ namespace NitroRivals.Forms;
 
 public class ShopForm : Form
 {
+    private enum StockFilter { All, Available, Owned }
+
     private readonly GarageRepository _repo = new();
+    private readonly Bitmap _artwork;
 
     private readonly Label _lblCoins;
     private readonly Label _lblOwnedCount;
@@ -21,7 +24,7 @@ public class ShopForm : Form
     private readonly Label _lblCarClass;
     private readonly Label _lblStatus;
     private readonly PictureBox _picCar;
-    private readonly Label _lblNoArt;
+    private readonly Label _empty;
 
     private readonly Panel _priceBox;
     private readonly Label _lblPrice;
@@ -35,23 +38,25 @@ public class ShopForm : Form
     private readonly Panel _fillHandling;
     private readonly Panel _fillNitro;
 
-    private readonly Button _btnBuy;
+    private readonly Button _btnAction;
     private readonly Button _btnClose;
     private readonly Label _lblHint;
     private readonly FlowLayoutPanel _strip;
+    private readonly Button[] _filters;
+    private StockFilter _filter;
+    private Vehicle? _previewCar;
 
     private DataTable? _carsTable;
     private int? _selectedCarId;
     private readonly Dictionary<int, Panel> _tiles = new();
-    private readonly Dictionary<int, int> _carIndices = new();
-
-    private static Bitmap[]? _garageSprites;
 
     public ShopForm()
     {
         FormUi.Setup(this, "Nitro Rivals - Shop", 1180, 700);
-        MinimumSize = new Size(1020, 640);
+        MinimumSize = new Size(1020, 688);
         BackColor = Theme.Background;
+        _artwork = VehicleArtwork.Load("GarageVehicles");
+        Disposed += (_, _) => _artwork.Dispose();
         DoubleBuffered = true;
         Theme.AddStripe(this);
 
@@ -68,14 +73,14 @@ public class ShopForm : Form
         var chevR = FormUi.AddLabel(this, "«", h2.Left + h2.PreferredWidth + 4, 20, 20f, true);
         chevR.ForeColor = Theme.Orange;
 
-        _btnClose = FormUi.AddButton(this, "BACK  [ESC]", Width - 168, 16, 140, 42, primary: false);
+        _btnClose = FormUi.AddButton(this, "BACK  [ESC]", ClientSize.Width - 168, 16, 140, 42, primary: false);
         Theme.StyleButton(_btnClose, Theme.Panel, Theme.Text, Theme.PurpleHover);
         _btnClose.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
         _btnClose.Anchor = AnchorStyles.Top | AnchorStyles.Right;
 
         var coinCard = FormUi.AddRoundedCard(
             this,
-            x: Width - 352,
+            x: ClientSize.Width - 352,
             y: 16,
             width: 172,
             height: 42,
@@ -99,8 +104,8 @@ public class ShopForm : Form
         var bottomCard = FormUi.AddRoundedCard(
             this,
             x: 28,
-            y: Height - 216,
-            width: Width - 56,
+            y: ClientSize.Height - 216,
+            width: ClientSize.Width - 56,
             height: 188,
             radius: 14,
             fill: Theme.CardSurface,
@@ -134,6 +139,22 @@ public class ShopForm : Form
             Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
         };
         bottomCard.Controls.Add(_strip);
+        _empty = FormUi.AddLabel(bottomCard, "", 24, 78, 11f, muted: true);
+        _filters = new[]
+        {
+            FormUi.AddButton(bottomCard, "All cars", 202, 6, 82, 31, primary: false),
+            FormUi.AddButton(bottomCard, "Available", 292, 6, 92, 31, primary: false),
+            FormUi.AddButton(bottomCard, "Owned", 392, 6, 82, 31, primary: false)
+        };
+        for (int i = 0; i < _filters.Length; i++)
+        {
+            var filter = (StockFilter)i;
+            _filters[i].Click += (_, _) =>
+            {
+                _filter = filter;
+                ShowCatalogue();
+            };
+        }
 
         // Center Showcase (Left) + Specs/Buy (Right)
         int topAreaHeight = bottomCard.Top - 92;
@@ -142,7 +163,7 @@ public class ShopForm : Form
             this,
             x: 28,
             y: 76,
-            width: (int)((Width - 72) * 0.60),
+            width: (int)((ClientSize.Width - 72) * 0.60),
             height: topAreaHeight,
             radius: 14,
             fill: Theme.CardSurface,
@@ -176,25 +197,19 @@ public class ShopForm : Form
             BackColor = Color.Transparent,
             Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
         };
-        previewCard.Controls.Add(_picCar);
-
-        _lblNoArt = new Label
+        _picCar.Paint += (_, e) =>
         {
-            Text = "No preview image in Assets/GarageVehicles.png",
-            ForeColor = Theme.Muted,
-            BackColor = Color.Transparent,
-            Font = new Font("Segoe UI", 10f, FontStyle.Italic),
-            AutoSize = true,
-            Visible = false
+            if (_previewCar != null)
+                VehicleArtwork.DrawFront(e.Graphics, _artwork, _picCar.ClientRectangle, _previewCar);
         };
-        previewCard.Controls.Add(_lblNoArt);
+        previewCard.Controls.Add(_picCar);
 
         int specLeft = previewCard.Right + 16;
         var specCard = FormUi.AddRoundedCard(
             this,
             x: specLeft,
             y: 76,
-            width: Width - specLeft - 28,
+            width: ClientSize.Width - specLeft - 28,
             height: topAreaHeight,
             radius: 14,
             fill: Theme.CardSurface,
@@ -206,8 +221,8 @@ public class ShopForm : Form
 
         _priceBox = new Panel
         {
-            Location = new Point(22, 58),
-            Size = new Size(specCard.Width - 44, 72),
+            Location = new Point(22, 49),
+            Size = new Size(specCard.Width - 44, 62),
             BackColor = Color.FromArgb(34, 24, 18),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
         };
@@ -224,21 +239,21 @@ public class ShopForm : Form
             Text = "0 coins",
             ForeColor = Theme.Orange,
             Font = new Font("Segoe UI", 17f, FontStyle.Bold),
-            Location = new Point(14, 30),
+            Location = new Point(14, 25),
             AutoSize = true
         };
         _priceBox.Controls.Add(lblPriceTag);
         _priceBox.Controls.Add(_lblPrice);
         specCard.Controls.Add(_priceBox);
 
-        AddStatBar(specCard, "Speed", 152, Theme.Orange, out _lblSpeedVal, out _trackSpeed, out _fillSpeed);
-        AddStatBar(specCard, "Handling", 218, Theme.Cyan, out _lblHandlingVal, out _trackHandling, out _fillHandling);
-        AddStatBar(specCard, "Nitro", 284, Theme.Orange, out _lblNitroVal, out _trackNitro, out _fillNitro);
+        AddStatBar(specCard, "Top speed", 121, Theme.Orange, out _lblSpeedVal, out _trackSpeed, out _fillSpeed);
+        AddStatBar(specCard, "Corner speed", 165, Theme.Cyan, out _lblHandlingVal, out _trackHandling, out _fillHandling);
+        AddStatBar(specCard, "Nitro duration", 209, Theme.Orange, out _lblNitroVal, out _trackNitro, out _fillNitro);
 
-        _btnBuy = FormUi.AddButton(specCard, "BUY SELECTED CAR  [ENTER]", 22, 354, specCard.Width - 44, 46);
-        Theme.StyleButton(_btnBuy, Theme.Orange, Theme.Background, Color.FromArgb(251, 146, 60));
-        _btnBuy.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
-        _btnBuy.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _btnAction = FormUi.AddButton(specCard, "BUY SELECTED CAR  [ENTER]", 22, specCard.Height - 87, specCard.Width - 44, 43);
+        Theme.StyleButton(_btnAction, Theme.Orange, Theme.Background, Color.FromArgb(251, 146, 60));
+        _btnAction.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+        _btnAction.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
 
         _lblHint = new Label
         {
@@ -246,59 +261,52 @@ public class ShopForm : Form
             ForeColor = Theme.Muted,
             BackColor = Color.Transparent,
             Font = new Font("Segoe UI", 9.5f, FontStyle.Italic),
-            Location = new Point(22, 412),
-            Size = new Size(specCard.Width - 44, 44),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            Location = new Point(22, specCard.Height - 36),
+            Size = new Size(specCard.Width - 44, 28),
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
         };
         specCard.Controls.Add(_lblHint);
 
         // Layout sync on resize
         Resize += (_, _) =>
         {
-            _btnClose.Location = new Point(Width - _btnClose.Width - 28, 16);
+            _btnClose.Location = new Point(ClientSize.Width - _btnClose.Width - 28, 16);
             coinCard.Location = new Point(_btnClose.Left - coinCard.Width - 12, 16);
 
-            bottomCard.Location = new Point(28, Height - 216);
-            bottomCard.Size = new Size(Width - 56, 188);
+            bottomCard.Location = new Point(28, ClientSize.Height - 216);
+            bottomCard.Size = new Size(ClientSize.Width - 56, 188);
             _lblOwnedCount.Location = new Point(bottomCard.Width - _lblOwnedCount.Width - 18, 14);
             _strip.Size = new Size(bottomCard.Width - 32, 136);
 
             int h = Math.Max(340, bottomCard.Top - 92);
-            int leftW = (int)((Width - 72) * 0.60);
+            int leftW = (int)((ClientSize.Width - 72) * 0.60);
 
             previewCard.Location = new Point(28, 76);
             previewCard.Size = new Size(leftW, h);
             _lblStatus.Location = new Point(previewCard.Width - _lblStatus.Width - 24, 24);
             _picCar.Size = new Size(Math.Max(80, previewCard.Width - 48), Math.Max(80, previewCard.Height - 120));
-            CenterNoArtLabel();
 
             int rightX = previewCard.Right + 16;
             specCard.Location = new Point(rightX, 76);
-            specCard.Size = new Size(Math.Max(260, Width - rightX - 28), h);
+            specCard.Size = new Size(Math.Max(260, ClientSize.Width - rightX - 28), h);
 
             int innerW = Math.Max(180, specCard.Width - 44);
             _priceBox.Width = innerW;
-            _btnBuy.Width = innerW;
+            _btnAction.Width = innerW;
             _lblHint.Width = innerW;
             LayoutStat(_trackSpeed, _lblSpeedVal, innerW);
             LayoutStat(_trackHandling, _lblHandlingVal, innerW);
             LayoutStat(_trackNitro, _lblNitroVal, innerW);
+            if (_previewCar != null) UpdateStats(_previewCar);
         };
 
-        AcceptButton = _btnBuy;
+        AcceptButton = _btnAction;
         CancelButton = _btnClose;
 
-        _btnBuy.Click += (_, _) => Buy();
+        _btnAction.Click += (_, _) => OpenGarageOrBuy();
         _btnClose.Click += (_, _) => Close();
 
         LoadData();
-    }
-
-    private void CenterNoArtLabel()
-    {
-        _lblNoArt.Location = new Point(
-            _picCar.Left + Math.Max(0, (_picCar.Width - _lblNoArt.Width) / 2),
-            _picCar.Top + Math.Max(0, (_picCar.Height - _lblNoArt.Height) / 2));
     }
 
     private void AddStatBar(Panel parent, string label, int top, Color barColor, out Label valLbl, out Panel track, out Panel fill)
@@ -321,7 +329,8 @@ public class ShopForm : Form
         {
             Location = new Point(22, top + 26),
             Size = new Size(parent.Width - 44, 10),
-            BackColor = Theme.Panel
+            BackColor = Theme.Panel,
+            Tag = lbl
         };
         fill = new Panel
         {
@@ -337,6 +346,19 @@ public class ShopForm : Form
     {
         track.Width = width;
         valLbl.Location = new Point(track.Right - valLbl.Width, track.Top - 26);
+        if (track.Tag is Label title) title.Top = valLbl.Top;
+    }
+
+    private void ShowPrice(bool available)
+    {
+        _priceBox.Visible = available;
+        int top = available ? 147 : 82;
+        _trackSpeed.Top = top;
+        _trackHandling.Top = top + 44;
+        _trackNitro.Top = top + 88;
+        LayoutStat(_trackSpeed, _lblSpeedVal, _trackSpeed.Width);
+        LayoutStat(_trackHandling, _lblHandlingVal, _trackHandling.Width);
+        LayoutStat(_trackNitro, _lblNitroVal, _trackNitro.Width);
     }
 
     private void LoadData()
@@ -356,15 +378,7 @@ public class ShopForm : Form
             int owned = _carsTable.AsEnumerable().Count(r => r.Field<bool>("Owned"));
             _lblOwnedCount.Text = $"{owned} of {total} owned";
 
-            BuildCollectionStrip();
-
-            DataRow? target = null;
-            if (_selectedCarId is int id)
-                target = _carsTable.AsEnumerable().FirstOrDefault(r => r.Field<int>("CarId") == id);
-            target ??= _carsTable.AsEnumerable().FirstOrDefault(r => !r.Field<bool>("Owned"))
-                     ?? _carsTable.AsEnumerable().FirstOrDefault();
-
-            SelectRow(target);
+            ShowCatalogue();
         }
         catch (Exception ex)
         {
@@ -372,29 +386,42 @@ public class ShopForm : Form
         }
     }
 
-    private void BuildCollectionStrip()
+    private void ShowCatalogue()
+    {
+        var visible = (_carsTable?.AsEnumerable() ?? Enumerable.Empty<DataRow>()).Where(row => _filter switch
+        {
+            StockFilter.Available => !row.Field<bool>("Owned"),
+            StockFilter.Owned => row.Field<bool>("Owned"),
+            _ => true
+        }).ToArray();
+        for (int i = 0; i < _filters.Length; i++)
+        {
+            bool active = i == (int)_filter;
+            _filters[i].BackColor = active ? Theme.Orange : Theme.Panel;
+            _filters[i].ForeColor = active ? Theme.Background : Theme.Text;
+        }
+        _empty.Text = _filter == StockFilter.Available ? "All catalogue cars are in your Garage."
+            : _filter == StockFilter.Owned ? "Your owned cars will appear here." : "No cars available.";
+        _empty.Visible = visible.Length == 0;
+        _strip.Visible = visible.Length > 0;
+        BuildCollectionStrip(visible);
+        SelectRow(visible.FirstOrDefault(row => row.Field<int>("CarId") == _selectedCarId) ?? visible.FirstOrDefault());
+    }
+
+    private void BuildCollectionStrip(IEnumerable<DataRow> visible)
     {
         _strip.SuspendLayout();
-        _strip.Controls.Clear();
+        while (_strip.Controls.Count > 0) _strip.Controls[0].Dispose();
         _tiles.Clear();
-        _carIndices.Clear();
 
-        if (_carsTable == null)
+        foreach (DataRow row in visible)
         {
-            _strip.ResumeLayout();
-            return;
-        }
-
-        for (int i = 0; i < _carsTable.Rows.Count; i++)
-        {
-            DataRow row = _carsTable.Rows[i];
             int carId = row.Field<int>("CarId");
-            string name = row["ModelName"]?.ToString() ?? "Car";
-            string cls = row["VehicleClass"]?.ToString() ?? "";
+            Vehicle car = VehicleFactory.FromRow(row);
+            string name = car.ModelName;
+            string cls = car.VehicleClass;
             int price = row.Field<int>("Price");
             bool owned = row.Field<bool>("Owned");
-
-            _carIndices[carId] = i;
 
             var tile = new Panel
             {
@@ -410,9 +437,9 @@ public class ShopForm : Form
                 Location = new Point(8, 8),
                 Size = new Size(156, 64),
                 SizeMode = PictureBoxSizeMode.Zoom,
-                BackColor = Color.Transparent,
-                Image = LoadCarArt(name, i)
+                BackColor = Color.Transparent
             };
+            pic.Paint += (_, e) => VehicleArtwork.DrawFront(e.Graphics, _artwork, pic.ClientRectangle, car);
 
             var lblName = new Label
             {
@@ -465,87 +492,90 @@ public class ShopForm : Form
         if (row == null)
         {
             _selectedCarId = null;
-            _btnBuy.Enabled = false;
+            _previewCar = null;
+            _picCar.Invalidate();
+            _lblCarName.Text = "Browse cars";
+            _lblCarClass.Text = "";
+            _lblStatus.Visible = false;
+            ShowPrice(false);
+            _lblHint.Text = "";
+            _btnAction.Text = "SELECT A CAR";
+            _btnAction.Enabled = false;
+            SetBar(_lblSpeedVal, _trackSpeed, _fillSpeed, 0, 300, "km/h");
+            SetBar(_lblHandlingVal, _trackHandling, _fillHandling, 0, 280, "km/h");
+            SetBar(_lblNitroVal, _trackNitro, _fillNitro, 0, 20, "s");
             return;
         }
 
         int carId = row.Field<int>("CarId");
         _selectedCarId = carId;
-        int idx = _carIndices.TryGetValue(carId, out int foundIdx) ? foundIdx : -1;
-
-        string name = row["ModelName"]?.ToString() ?? "Car";
-        string cls = row["VehicleClass"]?.ToString() ?? "";
-        int speed = Convert.ToInt32(row["BaseSpeed"]);
-        int handling = Convert.ToInt32(row["BaseHandling"]);
-        int nitro = Convert.ToInt32(row["BaseNitro"]);
+        Vehicle car = VehicleFactory.FromRow(row);
         int price = row.Field<int>("Price");
         bool owned = row.Field<bool>("Owned");
 
-        _lblCarName.Text = name;
-        _lblCarClass.Text = cls.ToUpperInvariant();
+        _lblCarName.Text = car.ModelName;
+        _lblCarClass.Text = car.VehicleClass.ToUpperInvariant();
+        _lblStatus.Visible = true;
 
-        _priceBox.BackColor = owned ? Color.FromArgb(18, 34, 48) : Color.FromArgb(34, 24, 18);
-        _lblPrice.Text = owned ? "IN GARAGE" : $"{price:N0} coins";
-        _lblPrice.ForeColor = owned ? Theme.Cyan : Theme.Orange;
+        ShowPrice(!owned);
+        _lblPrice.Text = $"{price:N0} coins";
 
         _lblStatus.Text = owned ? "IN GARAGE" : "FOR SALE";
         _lblStatus.BackColor = owned ? Color.FromArgb(24, 52, 74) : Color.FromArgb(92, 45, 12);
         _lblStatus.ForeColor = owned ? Theme.Cyan : Theme.Orange;
 
-        var art = LoadCarArt(name, idx);
-        _picCar.Image = art;
-        _lblNoArt.Visible = art == null;
-        CenterNoArtLabel();
-
-        SetBar(_lblSpeedVal, _trackSpeed, _fillSpeed, speed, 240);
-        SetBar(_lblHandlingVal, _trackHandling, _fillHandling, handling, 150);
-        SetBar(_lblNitroVal, _trackNitro, _fillNitro, nitro, 200);
+        _previewCar = car;
+        _picCar.Invalidate();
+        UpdateStats(car);
 
         bool canAfford = Session.Coins >= price;
-        _btnBuy.Enabled = !owned && canAfford;
+        _btnAction.Enabled = owned || canAfford;
 
         if (owned)
         {
-            _btnBuy.Text = "ALREADY OWNED";
-            _btnBuy.BackColor = Color.FromArgb(30, 41, 59);
-            _btnBuy.ForeColor = Color.FromArgb(203, 213, 225);
+            _btnAction.Text = "OPEN GARAGE  [ENTER]";
+            _btnAction.BackColor = Theme.Cyan;
+            _btnAction.ForeColor = Theme.Background;
+            _btnAction.FlatAppearance.MouseOverBackColor = Theme.CyanHover;
         }
         else if (!canAfford)
         {
-            _btnBuy.Text = $"NEED {(price - Session.Coins):N0} MORE COINS";
-            _btnBuy.BackColor = Color.FromArgb(68, 44, 52);
-            _btnBuy.ForeColor = Theme.Text;
+            _btnAction.Text = $"NEED {(price - Session.Coins):N0} MORE COINS";
+            _btnAction.BackColor = Color.FromArgb(68, 44, 52);
+            _btnAction.ForeColor = Theme.Text;
         }
         else
         {
-            _btnBuy.Text = $"BUY FOR {price:N0} COINS  [ENTER]";
-            _btnBuy.BackColor = Theme.Orange;
-            _btnBuy.ForeColor = Theme.Background;
+            _btnAction.Text = $"BUY FOR {price:N0} COINS  [ENTER]";
+            _btnAction.BackColor = Theme.Orange;
+            _btnAction.ForeColor = Theme.Background;
+            _btnAction.FlatAppearance.MouseOverBackColor = Color.FromArgb(251, 146, 60);
         }
 
-        bool allOwned = _carsTable is { Rows.Count: > 0 } &&
-                        _carsTable.AsEnumerable().All(r => r.Field<bool>("Owned"));
-
-        _lblHint.Text = allOwned
-            ? "All cars are owned. Manage, equip, or upgrade them in the Garage."
-            : owned
-                ? "Already in your Garage. Switch to Garage to equip or tune it."
-                : !canAfford
-                    ? $"Need {price - Session.Coins:N0} more coins to unlock this car."
-                    : "Press Enter or click Buy to unlock this car for your Garage.";
+        _lblHint.Text = owned ? "Opens this car in the Garage for equipping or upgrades."
+            : !canAfford ? $"Need {price - Session.Coins:N0} more coins to unlock this car."
+            : $"Balance after purchase: {Session.Coins - price:N0} coins.";
 
         foreach (var kv in _tiles)
             kv.Value.Invalidate();
+        if (_tiles.TryGetValue(carId, out var tile)) _strip.ScrollControlIntoView(tile);
     }
 
-    private static void SetBar(Label lbl, Panel track, Panel fill, int value, int max)
+    private void UpdateStats(Vehicle car)
     {
-        lbl.Text = value.ToString();
-        double ratio = Math.Clamp((double)value / Math.Max(1, max), 0.05, 1.0);
-        fill.Width = Math.Max(8, (int)(track.Width * ratio));
+        SetBar(_lblSpeedVal, _trackSpeed, _fillSpeed, car.TopSpeed * 3.6, 300, "km/h");
+        SetBar(_lblHandlingVal, _trackHandling, _fillHandling, car.CalculateCornerSpeed(car.TopSpeed) * 3.6, 280, "km/h");
+        SetBar(_lblNitroVal, _trackNitro, _fillNitro, car.NitroSeconds, 20, "s");
     }
 
-    private void Buy()
+    private static void SetBar(Label lbl, Panel track, Panel fill, double value, int max, string unit)
+    {
+        lbl.Text = value == 0 ? "—" : $"{value:F1} {unit}";
+        fill.Width = (int)(track.Width * Math.Clamp(value / max, 0, 1));
+        LayoutStat(track, lbl, track.Width);
+    }
+
+    private void OpenGarageOrBuy()
     {
         if (_selectedCarId is not int carId || _carsTable == null)
         {
@@ -555,7 +585,17 @@ public class ShopForm : Form
 
         DataRow? row = _carsTable.AsEnumerable().FirstOrDefault(r => r.Field<int>("CarId") == carId);
         if (row == null) return;
-        if (row.Field<bool>("Owned") || row.Field<int>("Price") > Session.Coins) return;
+        if (row.Field<bool>("Owned"))
+        {
+            using var garage = new GarageForm(carId) { StartPosition = FormStartPosition.CenterParent };
+            garage.ShowDialog(this);
+            LoadData();
+            return;
+        }
+        if (row.Field<int>("Price") > Session.Coins) return;
+        var confirm = MessageBox.Show(this, $"Buy {row["ModelName"]} for {row.Field<int>("Price"):N0} coins?",
+            "Buy car", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        if (confirm != DialogResult.Yes) return;
 
         try
         {
@@ -576,68 +616,5 @@ public class ShopForm : Form
         }
 
         LoadData();
-    }
-
-    private static Image? LoadCarArt(string carName, int index = -1)
-    {
-        string[] paths =
-        {
-            Path.Combine(AppContext.BaseDirectory, "Assets", "GarageVehicles.png"),
-            Path.Combine(Directory.GetCurrentDirectory(), "Assets", "GarageVehicles.png"),
-            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Assets", "GarageVehicles.png")
-        };
-
-        string? sheetPath = paths.Select(Path.GetFullPath).FirstOrDefault(File.Exists);
-        if (sheetPath == null)
-            return null;
-
-        if (_garageSprites == null)
-        {
-            byte[] bytes = File.ReadAllBytes(sheetPath);
-            using var ms = new MemoryStream(bytes);
-            using var sheet = new Bitmap(ms);
-
-            const int cols = 2;
-            const int rows = 3;
-            int cellW = Math.Max(1, sheet.Width / cols);
-            int cellH = Math.Max(1, sheet.Height / rows);
-
-            _garageSprites = new Bitmap[cols * rows];
-            for (int r = 0; r < rows; r++)
-            {
-                for (int c = 0; c < cols; c++)
-                {
-                    int x = c * cellW;
-                    int y = r * cellH;
-                    int w = (c == cols - 1) ? Math.Max(1, sheet.Width - x) : cellW;
-                    int h = (r == rows - 1) ? Math.Max(1, sheet.Height - y) : cellH;
-
-                    int padX = (int)(w * 0.06);
-                    int padY = (int)(h * 0.08);
-                    var rect = new Rectangle(
-                        x + padX,
-                        y + padY,
-                        Math.Max(1, w - padX * 2),
-                        Math.Max(1, h - padY * 2));
-
-                    using var cropped = sheet.Clone(rect, sheet.PixelFormat);
-                    _garageSprites[r * cols + c] = new Bitmap(cropped);
-                }
-            }
-        }
-
-        string lower = carName.ToLowerInvariant();
-        int cellIndex = lower switch
-        {
-            var n when n.Contains("street") => 0,
-            var n when n.Contains("turbo") => 1,
-            var n when n.Contains("iron") => 2,
-            var n when n.Contains("rally") => 3,
-            var n when n.Contains("vortex") => 4,
-            var n when n.Contains("apex") => 5,
-            _ => Math.Clamp(index, 0, _garageSprites.Length - 1)
-        };
-
-        return _garageSprites[Math.Clamp(cellIndex, 0, _garageSprites.Length - 1)];
     }
 }

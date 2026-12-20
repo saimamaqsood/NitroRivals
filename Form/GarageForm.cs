@@ -37,7 +37,9 @@ public class GarageForm : Form
         public bool IsEquipped => Owned?.Field<bool>("IsEquipped") == true;
     }
 
-    public GarageForm()
+    public GarageForm() : this(null) { }
+
+    public GarageForm(int? selectedCarId)
     {
         FormUi.Setup(this, "Nitro Rivals - Garage", 1136, 654);
         MinimumSize = new Size(890, 656);
@@ -100,7 +102,7 @@ public class GarageForm : Form
         Controls.Add(_cards);
         Resize += (_, _) => Arrange(back);
         Arrange(back);
-        LoadCars();
+        LoadCars(selectedCarId);
     }
 
     private void Arrange(Button back)
@@ -269,21 +271,7 @@ public class GarageForm : Form
         using var rim = new Pen(Color.FromArgb(81, Cyan), 2);
         g.FillEllipse(floor, platform);
         g.DrawEllipse(rim, platform);
-        DrawVehicle(g, _artwork, rect, _selected.Vehicle);
-    }
-
-    private static void DrawVehicle(Graphics g, Bitmap artwork, Rectangle frame, Vehicle car)
-    {
-        int tile = VehicleArtwork.Find(car);
-        int cellWidth = artwork.Width / 2;
-        int top = artwork.Height * (tile / 2) / 3;
-        int bottom = artwork.Height * (tile / 2 + 1) / 3;
-        var source = new Rectangle((tile % 2) * cellWidth, top, cellWidth, bottom - top);
-        float scale = Math.Min((float)frame.Width / source.Width, (float)frame.Height / source.Height);
-        int w = (int)(source.Width * scale), h = (int)(source.Height * scale);
-        var destination = new Rectangle(frame.X + (frame.Width - w) / 2, frame.Y + (frame.Height - h) / 2, w, h);
-        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.DrawImage(artwork, destination, source, GraphicsUnit.Pixel);
+        VehicleArtwork.DrawFront(g, _artwork, rect, _selected.Vehicle);
     }
 
     private static Panel Card(Control parent)
@@ -437,7 +425,7 @@ public class GarageForm : Form
             var imageArea = new Rectangle(2, 2, Width - 4, 75);
             using var background = new SolidBrush(Background);
             g.FillRectangle(background, imageArea);
-            DrawVehicle(g, _artwork, imageArea, Car.Vehicle);
+            VehicleArtwork.DrawFront(g, _artwork, imageArea, Car.Vehicle);
             using var border = new Pen(IsSelected ? Cyan : Border, IsSelected ? 2f : 1f);
             g.DrawRectangle(border, 1, 1, Width - 3, Height - 3);
 

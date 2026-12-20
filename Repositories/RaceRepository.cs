@@ -95,7 +95,7 @@ public class RaceRepository
         adapter.Fill(dt);
         return dt;
     }
-        public DataRow SaveRaceResult(
+    public DataRow SaveRaceResult(
         RaceRequest request, int playerId, int playerCarId, int position, double time, int coinsCollected = 0)
     {
         int elapsedMs = Math.Max(1, (int)Math.Round(time * 1000.0));
@@ -127,54 +127,21 @@ public class RaceRepository
         if (isCup)
         {
             int round = request.RoundNumber ?? 0;
-            if (request.CupEntryId is not int entryId)
+            if (round is < 1 or > CupRepository.MaxRounds || request.CupEntryId is not int entryId)
                 throw new InvalidOperationException("This cup round could not be identified.");
 
-            int totalRounds;
-            using (var roundCmd = Command(@"
-                SELECT COALESCE(c.TotalRounds, 3)
-                FROM CupStandings cs
-                JOIN ChampionshipCups c ON c.CupId = cs.CupId
-                WHERE cs.StandingId = @Entry AND cs.PlayerId = @PlayerId;"))
-            {
-                roundCmd.Parameters.AddWithValue("@Entry", entryId);
-                object? value = roundCmd.ExecuteScalar();
-                if (value == null || value == DBNull.Value)
-                    throw new InvalidOperationException("This cup entry could not be found.");
-                totalRounds = Convert.ToInt32(value);
-            }
-            if (round < 1 || round > totalRounds)
-                throw new InvalidOperationException("This cup round could not be identified.");
-
-            using var cup = Command(@"
-                DECLARE @CupOut TABLE (IsChampion BIT, PrizeCoins INT);
-
-                UPDATE cs SET CompletedRounds = @Round,
-                    TotalPoints = CASE WHEN @Round = 1 THEN @Points ELSE cs.TotalPoints + @Points END,
-                    IsChampion = CASE WHEN @Round = @RoundCount
-                        AND cs.TotalPoints + @Points >= @ChampionPoints THEN 1 ELSE 0 END,
-                    IsFinished = CASE WHEN @Round = @RoundCount THEN 1 ELSE cs.IsFinished END,
-                    FinalRank = CASE WHEN @Round = @RoundCount THEN @Position ELSE cs.FinalRank END,
-                    RoundsPlayed = @Round,
-                    UpdatedAt = SYSUTCDATETIME()
-                OUTPUT inserted.IsChampion, c.PrizeCoins INTO @CupOut (IsChampion, PrizeCoins)
-                FROM CupStandings cs
-                JOIN ChampionshipCups c ON c.CupId = cs.CupId
-                WHERE cs.StandingId = @Entry AND cs.PlayerId = @PlayerId
-                    AND cs.CompletedRounds = @Round - 1 AND cs.IsChampion = 0;
-
-                SELECT IsChampion, PrizeCoins FROM @CupOut;");
-            cup.Parameters.AddWithValue("@Entry", entryId);
+            using var cup = Command("dbo.sp_FinishCup");
+            cup.CommandType = CommandType.StoredProcedure;
+            cup.Parameters.AddWithValue("@EntryId", entryId);
             cup.Parameters.AddWithValue("@Round", round);
             cup.Parameters.AddWithValue("@Points", cupPoints);
-            cup.Parameters.AddWithValue("@Position", position);
-            cup.Parameters.AddWithValue("@RoundCount", totalRounds);
-            cup.Parameters.AddWithValue("@ChampionPoints", CupRepository.ChampionTarget(totalRounds));
-            using var result = cup.ExecuteReader();
-            if (!result.Read())
-                throw new InvalidOperationException("This cup round has already been recorded or is out of order.");
-            cupCompleted = round == totalRounds;
-            cupPrize = result.GetBoolean(0) ? result.GetInt32(1) : 0;
+            var prize = cup.Parameters.Add("@Prize", SqlDbType.Int);
+            prize.Direction = ParameterDirection.Output;
+            var completed = cup.Parameters.Add("@Completed", SqlDbType.Bit);
+            completed.Direction = ParameterDirection.Output;
+            cup.ExecuteNonQuery();
+            cupPrize = (int)prize.Value;
+            cupCompleted = (bool)completed.Value;
         }
 
         if (isLevel && request.LevelId is int levelId)

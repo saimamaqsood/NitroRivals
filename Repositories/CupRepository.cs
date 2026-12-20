@@ -272,8 +272,8 @@ public class CupRepository
         }
 
         using (var enter = new SqlCommand(@"
-            INSERT INTO CupStandings (PlayerId, CupId, CompletedRounds, TotalPoints, IsChampion, IsFinished, RoundsPlayed)
-            VALUES (@PlayerId, @CupId, 0, 0, 0, 0, 0);", conn, tx))
+            INSERT INTO CupStandings (PlayerId, CupId, CompletedRounds, TotalPoints, IsChampion)
+            VALUES (@PlayerId, @CupId, 0, 0, 0);", conn, tx))
         {
             enter.Parameters.AddWithValue("@PlayerId", playerId);
             enter.Parameters.AddWithValue("@CupId", cupId);

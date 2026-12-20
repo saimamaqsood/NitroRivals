@@ -33,6 +33,20 @@ internal static class VehicleArtwork
         return new Bitmap(image);
     }
 
+    public static void DrawFront(Graphics graphics, Bitmap artwork, Rectangle frame, Vehicle car)
+    {
+        int tile = Find(car);
+        int cellWidth = artwork.Width / 2;
+        int top = artwork.Height * (tile / 2) / 3;
+        int bottom = artwork.Height * (tile / 2 + 1) / 3;
+        var source = new Rectangle((tile % 2) * cellWidth, top, cellWidth, bottom - top);
+        float scale = Math.Min((float)frame.Width / source.Width, (float)frame.Height / source.Height);
+        int w = (int)(source.Width * scale), h = (int)(source.Height * scale);
+        var destination = new Rectangle(frame.X + (frame.Width - w) / 2, frame.Y + (frame.Height - h) / 2, w, h);
+        graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        graphics.DrawImage(artwork, destination, source, GraphicsUnit.Pixel);
+    }
+
     public static void DrawRear(Graphics graphics, int tile, PointF ground, float width)
     {
         if (width < 1) return;
