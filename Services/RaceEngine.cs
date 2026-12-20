@@ -6,6 +6,7 @@ namespace NitroRivals.Services;
 public class RaceEngine
 {
     private const double FinishSpacing = 10;
+    private const double CarSpacing = 9;
     private readonly List<IDriver> _drivers;
     private readonly Dictionary<IDriver, (int Lane, double Distance)> _stoppedRivals = new();
     private int _rivalDamage;
@@ -85,42 +86,40 @@ public class RaceEngine
 
         int hitsBefore = Player.HurdlesHit;
 
-        foreach (var driver in _drivers)
+        // Advance the leaders first so following cars can use their new positions.
+        foreach (var driver in _drivers.OrderByDescending(d => d.Distance))
         {
             UpdateDriver(driver, dt);
-        }
-
-        if (_drivers.Any(d => d is AiDriver))
-        {
-            KeepRivalsApart();
         }
 
         if (Player.HurdlesHit > hitsBefore)
         {
             CoinsCollected = Math.Max(0, CoinsCollected - 5 * (Player.HurdlesHit - hitsBefore));
-            if (Lives == 0)
+            if (Lives == 0 && !IsCrashed)
             {
                 IsCrashed = true;
                 CrashReason = $"Last life lost to {Player.LastHitHurdle}.";
             }
         }
 
-        if (!IsFinished) CheckCarCollisions();
         if (!IsCrashed) CheckCoinPickups(playerBefore);
         UpdateRivalStops();
     }
 
+    public void MovePlayerLane(int delta)
+    {
+        int lane = Player.Lane + delta;
+        if (!IsFinished && LaneIsClear(Player, lane, Player.Distance))
+            Player.MoveLane(delta);
+    }
+
     private void UpdateDriver(IDriver driver, double dt)
     {
-        if (driver is PlayerDriver player)
+        if (driver is DriverBase car && !car.IsFinished)
         {
-            player.Update(dt, Context);
-            return;
-        }
-
-        if (driver is AiDriver ai)
-        {
-            ai.Update(dt, Context);
+            car.Update(dt, Context,
+                lane => LaneIsClear(car, lane, car.Distance),
+                speed => LimitSpeedForTraffic(car, speed, dt));
         }
     }
 
@@ -158,64 +157,50 @@ public class RaceEngine
         }
     }
 
-    private IDriver? CarNear(IDriver me, int lane)
+    private bool LaneIsClear(IDriver car, int lane, double endDistance)
     {
-        return _drivers.FirstOrDefault(o =>
-            !ReferenceEquals(o, me) &&
-            !o.IsFinished && o.Lane == lane &&
-            Math.Abs(o.Distance - me.Distance) < 9);
-    }
+        if (lane < 0 || lane >= Track.LaneCount || lane == car.Lane)
+            return false;
 
-    /// <summary>
-    /// Rivals never drive into or through another car:
-    /// they overtake or slow down.
-    /// </summary>
-    private void KeepRivalsApart()
-    {
-        foreach (var ai in _drivers
-            .OfType<AiDriver>().Where(a => !a.IsFinished)
-            .OrderByDescending(a => a.Distance))
+        // Check every lane crossed, including the destination.
+        int direction = Math.Sign(lane - car.Lane);
+        for (int crossed = car.Lane + direction; crossed != lane + direction; crossed += direction)
         {
-            var ahead = _drivers.FirstOrDefault(o =>
-                !ReferenceEquals(o, ai) &&
-                !o.IsFinished && o.Lane == ai.Lane &&
-                o.Distance >= ai.Distance &&
-                o.Distance - ai.Distance < 9);
-
-            if (ahead == null) continue;
-
-            int lane = ai.Lane;
-
-            foreach (int other in new[] { lane - 1, lane + 1 })
-            {
-                if (other >= 0 &&
-                    other < Track.LaneCount &&
-                    CarNear(ai, other) == null)
-                {
-                    ai.SetLane(other);
-                    break;
-                }
-            }
-
-            if (ai.Lane == lane)
-            {
-                ai.HoldBehind(ahead.Distance - 9, ahead.Speed);
-            }
+            if (_drivers.Any(other => !other.IsFinished && other.Lane == crossed &&
+                other.Distance > car.Distance - CarSpacing && other.Distance < endDistance + CarSpacing))
+                return false;
         }
+        return true;
     }
 
-    private void CheckCarCollisions()
+    private double LimitSpeedForTraffic(DriverBase car, double speed, double dt)
     {
-        if (Player.IsJumping || _contactCooldown > 0) return;
-
+        double endDistance = car.Distance + speed * dt;
+        IDriver? leader = null;
         foreach (var other in _drivers)
         {
-            if (ReferenceEquals(other, Player) || other.IsFinished) continue;
+            if (!ReferenceEquals(car, other) && !other.IsFinished && other.Lane == car.Lane &&
+                other.Distance >= car.Distance && other.Distance < endDistance + CarSpacing &&
+                (leader is null || other.Distance < leader.Distance))
+                leader = other;
+        }
+        if (leader is null) return speed;
 
-            if (other.Lane == Player.Lane &&
-                Math.Abs(other.Distance - Player.Distance) < 4.5)
+        if (car is AiDriver)
+        {
+            for (int offset = -1; offset <= 1; offset += 2)
             {
-                double relativeSpeed = Math.Abs(other.Speed - Player.Speed);
+                int lane = car.Lane + offset;
+                if (!LaneIsClear(car, lane, endDistance)) continue;
+                car.SetLane(lane);
+                return speed;
+            }
+        }
+        else if (ReferenceEquals(car, Player) && _contactCooldown <= 0)
+        {
+            double relativeSpeed = Math.Max(0, speed - leader.Speed);
+            if (relativeSpeed >= 2)
+            {
                 Player.Bump(relativeSpeed);
                 _contactCooldown = 1.25;
                 if (relativeSpeed >= 22 && ++_rivalDamage >= MaxLives - Player.HurdlesHit)
@@ -223,9 +208,11 @@ public class RaceEngine
                     IsCrashed = true;
                     CrashReason = "Last life lost in a high-speed collision with a rival.";
                 }
-                break;
             }
         }
+
+        // Separate cars on every tick, even while the impact effect is on cooldown.
+        return Math.Max(0, (leader.Distance - CarSpacing - car.Distance) / dt);
     }
 
     private void CheckCoinPickups(double before)

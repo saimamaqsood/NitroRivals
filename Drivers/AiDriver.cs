@@ -46,7 +46,7 @@ public class AiDriver : DriverBase
         return false;
     }
 
-    protected override void UpdateLane(double dt, RaceContext context)
+    protected override void UpdateLane(double dt, RaceContext context, Func<int, bool> canChangeLane)
     {
         // Look far enough ahead for the current speed, so the car
         // has time to swerve before it reaches the hurdle.
@@ -73,7 +73,7 @@ public class AiDriver : DriverBase
 
         foreach (int lane in candidates)
         {
-            if (FindThreat(context, lane, lookAhead + 15) == null)
+            if (canChangeLane(lane) && FindThreat(context, lane, lookAhead + 15) == null)
             {
                 Lane = lane;
                 _reaction = -1;

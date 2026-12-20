@@ -142,10 +142,10 @@ public class RaceForm : Form
         switch (keyData)
         {
             case Keys.Left:
-                if (!_isPaused) _engine.Player.MoveLane(-1);
+                if (!_isPaused) _engine.MovePlayerLane(-1);
                 return true;
             case Keys.Right:
-                if (!_isPaused) _engine.Player.MoveLane(1);
+                if (!_isPaused) _engine.MovePlayerLane(1);
                 return true;
             case Keys.Up:
                 if (!_isPaused) SetThrottle(1);

@@ -156,7 +156,7 @@ public class RaceRepository
 
                 DECLARE @Score INT = CAST(@TargetScore * CASE @Position
                     WHEN 1 THEN 1.0 WHEN 2 THEN 0.8 WHEN 3 THEN 0.55 ELSE 0.25 END AS INT) + @Collected * 5;
-                DECLARE @Passed BIT = CASE WHEN @Score >= @TargetScore THEN 1 ELSE 0 END;
+                DECLARE @Passed BIT = CASE WHEN @Position BETWEEN 1 AND 3 THEN 1 ELSE 0 END;
                 SELECT @WasCompleted = IsCompleted FROM PlayerLevelProgress
                 WHERE PlayerId = @PlayerId AND LevelId = @Level;
 

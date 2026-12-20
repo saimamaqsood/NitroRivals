@@ -55,6 +55,20 @@ IF OBJECT_ID('dbo.CK_RaceResults_EventDetails', 'C') IS NULL
         OR (Mode = N''Cup'' AND LevelId IS NULL AND CupEntryId IS NOT NULL AND CupRound IS NOT NULL)
         OR (Mode IN (N''QuickRace'', N''TimeTrial'') AND LevelId IS NULL AND CupEntryId IS NULL AND CupRound IS NULL))');
 
+-- Bronze cups have five racers. Keep the four-place limit on other race modes.
+DECLARE @OldPositionConstraints NVARCHAR(MAX);
+SELECT @OldPositionConstraints = STRING_AGG(
+    CAST(N'ALTER TABLE dbo.RaceResults DROP CONSTRAINT ' + QUOTENAME(name) AS NVARCHAR(MAX)), N';')
+FROM sys.check_constraints
+WHERE parent_object_id = OBJECT_ID(N'dbo.RaceResults')
+    AND REPLACE(definition, N' ', N'') = N'([Position]>=(1)AND[Position]<=(4))';
+IF @OldPositionConstraints IS NOT NULL
+    EXEC sys.sp_executesql @OldPositionConstraints;
+
+IF OBJECT_ID('dbo.CK_RaceResults_PositionByMode', 'C') IS NULL
+    ALTER TABLE dbo.RaceResults ADD CONSTRAINT CK_RaceResults_PositionByMode
+        CHECK (Position BETWEEN 1 AND 4 OR (Mode = N'Cup' AND Position = 5));
+
 -- Dynamic SQL allows use immediately after adding VehicleClass on an existing database.
 EXEC(N'
     INSERT dbo.Vehicles (VehicleName, UnlockPriceCoins, TopSpeed, Handling, NitroCapacity, VehicleClass)
@@ -229,7 +243,8 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
     IF @Mode IS NULL OR @Mode NOT IN (N'QuickRace', N'TimeTrial', N'Level', N'Cup')
-        OR @Position NOT BETWEEN 1 AND 4 OR @TimeMs <= 0 OR @Collected < 0
+        OR @Position NOT BETWEEN 1 AND CASE WHEN @Mode = N'Cup' THEN 5 ELSE 4 END
+        OR @TimeMs <= 0 OR @Collected < 0
         THROW 50040, 'The race result is invalid.', 1;
     IF (@Mode = N'Level' AND (@LevelId IS NULL OR @CupEntryId IS NOT NULL OR @CupRound IS NOT NULL))
         OR (@Mode = N'Cup' AND (@CupEntryId IS NULL OR @CupRound IS NULL OR @LevelId IS NOT NULL))
@@ -238,7 +253,7 @@ BEGIN
 
     DECLARE @Points INT = CASE @Position WHEN 1 THEN 50 WHEN 2 THEN 30 ELSE 15 END;
     DECLARE @RankPoints INT = CASE WHEN @Mode IN (N'Level', N'QuickRace') THEN @Points ELSE 0 END;
-    DECLARE @CupPoints INT = CASE WHEN @Mode = N'Cup' THEN @Points ELSE 0 END;
+    DECLARE @CupPoints INT = CASE WHEN @Mode <> N'Cup' THEN 0 WHEN @Position = 5 THEN 10 ELSE @Points END;
     DECLARE @FinishReward INT = CASE WHEN @Mode = N'TimeTrial' THEN 60
         WHEN @Position = 1 THEN 150 WHEN @Position = 2 THEN 100 ELSE 60 END;
     DECLARE @CupPrize INT = 0, @LevelReward INT = 0, @Score INT = 0;

@@ -23,15 +23,6 @@ public abstract class DriverBase : IDriver
         Lane = lane;
     }
 
-    /// <summary>
-    /// Only slows the car down to follow the one in front.
-    /// It never moves the car: Update() decides the distance.
-    /// </summary>
-    public void HoldBehind(double distance, double speed)
-    {
-        Speed = Math.Min(Speed, Math.Max(0, speed * 0.98));
-    }
-
     protected DriverBase(string name, Vehicle vehicle)
     {
         Name = name ?? throw new ArgumentNullException(nameof(name));
@@ -68,9 +59,12 @@ public abstract class DriverBase : IDriver
 
     protected abstract bool WantsNitro(double dt, RaceContext context);
 
-    protected virtual void UpdateLane(double dt, RaceContext context) { }
+    protected virtual void UpdateLane(double dt, RaceContext context, Func<int, bool> canChangeLane) { }
 
-    public void Update(double dt, RaceContext context)
+    public void Update(double dt, RaceContext context) => Update(dt, context, static _ => true, null);
+
+    internal void Update(
+        double dt, RaceContext context, Func<int, bool> canChangeLane, Func<double, double>? limitSpeed)
     {
         if (IsFinished || dt <= 0) return;
         _elapsed += dt;
@@ -78,7 +72,7 @@ public abstract class DriverBase : IDriver
         if (HitFlashTimer > 0)
             HitFlashTimer = Math.Max(0, HitFlashTimer - dt);
 
-        UpdateLane(dt, context);
+        UpdateLane(dt, context, canChangeLane);
 
         // 1. Target speed from the car's stats
         double target = Vehicle.TopSpeed * SpeedFactor;
@@ -114,6 +108,12 @@ public abstract class DriverBase : IDriver
         Speed = Speed < target
             ? Math.Min(target, Speed + Acceleration * AccelerationFactor * dt)
             : Math.Max(target, Speed - Braking * dt);
+
+        if (limitSpeed is not null)
+        {
+            double trafficSpeed = limitSpeed(Speed);
+            Speed = Math.Min(Speed, trafficSpeed);
+        }
 
         double before = Distance;
         double travelSpeed = Speed;
